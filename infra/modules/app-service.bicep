@@ -43,8 +43,9 @@ resource webApp 'Microsoft.Web/sites@2023-12-01' = {
       minTlsVersion: '1.2'
       appSettings: [
         { name: 'Authentication__Jwt__SecretKey', value: jwtSecretKey }
-        { name: 'CustomMlAgent__ApiKey', value: mlApiKey }
-        { name: 'CustomMlAgent__BaseUrl', value: 'https://${mlAppFqdn}' }
+        // Research engine (ResearchEngine__SigningKey is not provisioned by these templates yet)
+        { name: 'ResearchEngine__ApiKey', value: mlApiKey }
+        { name: 'ResearchEngine__BaseUrl', value: 'https://${mlAppFqdn}' }
         { name: 'ASPNETCORE_ENVIRONMENT', value: 'Production' }
         { name: 'AllowedOrigins__0', value: productionDomain }
       ]

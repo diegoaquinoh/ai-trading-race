@@ -64,9 +64,6 @@ resource mlApp 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'ML_SERVICE_API_KEY', secretRef: 'ml-api-key' }
             { name: 'ML_SERVICE_ALLOWED_ORIGIN', value: productionDomain }
             { name: 'ENVIRONMENT', value: 'production' }
-            { name: 'ML_SERVICE_REDIS_ENABLED', value: 'true' }
-            { name: 'ML_SERVICE_REDIS_HOST', value: 'localhost' }
-            { name: 'ML_SERVICE_REDIS_PORT', value: '6379' }
           ]
           probes: [
             {
@@ -85,33 +82,6 @@ resource mlApp 'Microsoft.App/containerApps@2024-03-01' = {
                 port: 8000
               }
               periodSeconds: 10
-              initialDelaySeconds: 5
-            }
-          ]
-        }
-        {
-          name: 'redis'
-          image: 'redis:7-alpine'
-          resources: {
-            cpu: json('0.25')
-            memory: '0.5Gi'
-          }
-          command: [
-            'redis-server'
-            '--appendonly'
-            'no'
-            '--maxmemory'
-            '64mb'
-            '--maxmemory-policy'
-            'allkeys-lru'
-          ]
-          probes: [
-            {
-              type: 'Liveness'
-              tcpSocket: {
-                port: 6379
-              }
-              periodSeconds: 30
               initialDelaySeconds: 5
             }
           ]

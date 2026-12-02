@@ -6,9 +6,6 @@ U.S. Treasury-style notes priced from observed Treasury par curves. The lab meas
 retrieval (RAG), graph-assisted retrieval and a bounded specialist team change, with an auditable
 trail from evidence to trade.
 
-The original **crypto AI Trading Race** (CoinGecko prices, LLM agents, five-minute Durable Functions
-cycle) still works and is documented below as **legacy**.
-
 [![Backend CI](https://github.com/diegoaquinoh/ai-trading-race/workflows/Backend%20CI%2FCD/badge.svg?branch=main)](https://github.com/diegoaquinoh/ai-trading-race/actions)
 [![Functions CI](https://github.com/diegoaquinoh/ai-trading-race/workflows/Azure%20Functions%20CI%2FCD/badge.svg?branch=main)](https://github.com/diegoaquinoh/ai-trading-race/actions)
 [![Frontend CI](https://github.com/diegoaquinoh/ai-trading-race/workflows/Frontend%20CI%2FCD/badge.svg?branch=main)](https://github.com/diegoaquinoh/ai-trading-race/actions)
@@ -80,7 +77,7 @@ portfolio's rate exposure (average DV01 305–438 USD/bp). See the
 | [docs/fixed-income/reports/methodology-card.md](./docs/fixed-income/reports/methodology-card.md) | Hypotheses, variants, metrics, splits, trial registry |
 | [docs/fixed-income/operations.md](./docs/fixed-income/operations.md) | Local startup, secrets, migrations, checkpoints, backups, index rebuild, troubleshooting |
 | [docs/fixed-income/traceability.md](./docs/fixed-income/traceability.md) | FI-01…FI-16 and milestone status |
-| [docs/fixed-income/adr/](./docs/fixed-income/adr/) | Architecture decision records 0001–0008 |
+| [docs/fixed-income/adr/](./docs/fixed-income/adr/) | Architecture decision records 0001–0009 |
 | [numerical-methods](./docs/fixed-income/numerical-methods.md) · [accounting](./docs/fixed-income/accounting.md) · [execution-and-policy](./docs/fixed-income/execution-and-policy.md) | Engine design |
 | [evidence-and-retrieval](./docs/fixed-income/evidence-and-retrieval.md) · [provenance-and-time-policy](./docs/fixed-income/provenance-and-time-policy.md) · [agents-and-validation](./docs/fixed-income/agents-and-validation.md) | Evidence, time policy, agents |
 
@@ -89,81 +86,31 @@ Local application startup (SQL Server, Azurite, Python engine, .NET API, React, 
 [operations guide](./docs/fixed-income/operations.md). The quick start below starts the same
 infrastructure.
 
----
-
-# Legacy: crypto AI Trading Race
-
-The sections below document the original crypto race. It remains functional and separate from the
-fixed income path (its tables, `/predict` endpoint and five-minute cycle are unchanged).
-
-## 🌐 Live Demo
-
-Live demo is currently unavailable, since my Azure free trial unfortunately already ended 
-| Service  | URL                                                           |
-| -------- | ------------------------------------------------------------- |
-| Frontend | https://gentle-water-079ee5803.1.azurestaticapps.net          |
-| API      | https://ai-trading-race-api.azurewebsites.net/api/auth/health |
-
-## ✨ Features
-
-- **Multi-agent competition** — Multiple AI agents (GPT, Claude, Llama, custom ML) competing simultaneously
-- **Durable orchestration** — Azure Durable Functions `MarketCycleOrchestrator` coordinates the full market cycle with deterministic replays and idempotency
-- **Fan-out/fan-in parallelism** — All agent decisions run in parallel via Durable Functions activities
-- **Real market data** — Live OHLC candlestick data from CoinGecko API
-- **Portfolio simulation** — Realistic portfolio management with positions, trades, and PnL tracking
-- **Risk management** — Configurable constraints (max position size, min cash reserve, etc.)
-- **Custom ML models** — Python FastAPI service for custom sklearn/PyTorch models
-- **Real-time dashboard** — React frontend with equity curves and leaderboard
-
-## 📊 Project Status
-
-| Phase     | Description                                                   | Status      |
-| --------- | ------------------------------------------------------------- | ----------- |
-| Phase 1-4 | Core architecture, data model, market data, simulation engine | ✅ Complete |
-| Phase 5   | AI agents integration (OpenAI, Anthropic, Groq, Llama)        | ✅ Complete |
-| Phase 5b  | Custom ML model (Python + FastAPI)                            | ✅ Complete |
-| Phase 6-7 | Durable Functions orchestrator & React dashboard              | ✅ Complete |
-| Phase 8   | CI/CD & local deployment (Docker Compose)                     | ✅ Complete |
-| Phase 9   | Cloud deployment (Azure)                                      | ✅ Complete |
-| Phase 10  | Knowledge graph (GraphRAG-lite)                               | ✅ Complete |
-| Phase 11  | Improve monitoring & observability                            | 🔜 Planned  |
-
 ## 🏗️ Architecture
 
-The system uses an **Azure Durable Functions orchestrator** (`MarketCycleOrchestrator`) as the central coordination engine. A timer trigger fires every 5 minutes, and the orchestrator sequences activities with built-in retry, idempotency, and replay safety.
+```
+React dashboard (/fi)
+        │  /api/v1 (JWT or X-API-Key)
+        ▼
+.NET API (hosted run queue)  ─or─  Azure Functions (durable replay, paper cycles)
+        │  verify signed proposals, re-check policy, commit atomically
+        ├─────────────────────────►  SQL Server (schema fi)
+        │  /internal/v1 (X-API-Key)
+        ▼
+Python research engine (FastAPI + research_engine)
+  pricing · ledger · evidence retrieval · strategies
+```
 
-```
-                    ┌───────────────────────────┐
-                    │  Timer Trigger (*/5 min)   │
-                    └─────────────┬─────────────┘
-                                  │
-                    ┌─────────────▼─────────────┐
-                    │   MarketCycleOrchestrator  │
-                    │    (Durable Functions)     │
-                    └─────────────┬─────────────┘
-                                  │
-          ┌───────────────────────┼───────────────────────┐
-          │                       │                       │
-  ┌───────▼────────┐   ┌─────────▼──────────┐   ┌───────▼────────┐
-  │ IngestMarket   │   │ CaptureSnapshots   │   │  GetActive     │
-  │ DataActivity   │   │ Activity           │   │  AgentsActivity│
-  │                │   │ (pre & post trade)  │   │                │
-  └───────┬────────┘   └────────────────────┘   └───────┬────────┘
-          │                                             │
-          │ prices                           agent IDs  │
-          │                                             │
-          │              ┌──────────────────────────────▼──────┐
-          │              │   Fan-out: RunAgentDecisionActivity  │
-          │              │   (one per agent, in parallel)       │
-          │              └──────────────────┬───────────────────┘
-          │                                 │ decisions
-          │              ┌──────────────────▼───────────────────┐
-          │              │   ReportExecutedTradesActivity       │
-          │              └──────────────────────────────────────┘
-          │
-          └──► Decision cycles run every 15 minutes (:00, :15, :30, :45)
-               Market data ingestion runs every 5 minutes
-```
+- **Research engine** (`ai-trading-race-ml`): the canonical numerical, accounting, evidence and agent
+  code (`research_engine`, CLI `fi-research`) behind a FastAPI adapter serving `/internal/v1/*`. It
+  signs `TransitionProposal`s and `StrategyResult`s; it never writes application state.
+- **.NET API** (`AiTradingRace.Web`): public `/api/v1`, JWT/API-key authentication and rate limiting.
+  Verifies signatures, re-checks policy and commits with idempotent command ids. By default it also
+  executes queued runs (`FixedIncome:Execution:RunExecutionHost=web`).
+- **Azure Functions** (`AiTradingRace.Functions`): durable replay orchestration when
+  `RunExecutionHost=functions`, and forward paper cycles (disabled by default).
+- **Dashboard** (`ai-trading-race-web`): experiments, runs, instruments, curves, portfolios, decisions,
+  evidence and health pages under `/fi`.
 
 ### Local Services (Docker Compose)
 
@@ -172,14 +119,14 @@ The system uses an **Azure Durable Functions orchestrator** (`MarketCycleOrchest
 │                     Docker Compose Services                     │
 ├─────────────────────────────────────────────────────────────────┤
 │  • SQL Server 2022 (port 1433)                                  │
-│  • Redis 7 (port 6379) — Caching & idempotency                  │
-│  • ML Service FastAPI (port 8000)                               │
+│  • Research engine FastAPI (port 8000)                          │
 │  • Azurite (ports 10000-10002) — Durable Functions storage      │
+│  • Neo4j (ports 7474/7687) — optional, --profile graph          │
 └─────────────────────────────────────────────────────────────────┘
                               │
 ┌─────────────────────────────┴─────────────────────────────────┐
 │  ASP.NET Core API (port 5001)                                 │
-│  Azure Functions + Durable Orchestrator (port 7071)           │
+│  Azure Functions (port 7071) — when runs execute in Functions │
 │  React Dashboard (port 5173)                                  │
 └───────────────────────────────────────────────────────────────┘
 ```
@@ -192,11 +139,11 @@ The system uses an **Azure Durable Functions orchestrator** (`MarketCycleOrchest
 ├─────────────────────────────────────────────────────────────────┤
 │  App Service (F1)      — ASP.NET Core API                       │
 │  Azure SQL (Free tier) — Database                               │
-│  Container App         — Python ML service (ghcr.io image)      │
+│  Container App         — Python research engine (ghcr.io image) │
 ├─────────────────────────────────────────────────────────────────┤
 │                    Azure (westeurope)                           │
 ├─────────────────────────────────────────────────────────────────┤
-│  Functions (Consumption) — Durable orchestrator                 │
+│  Functions (Consumption) — Durable orchestration                │
 │  Static Web App (Free)   — React frontend                       │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -205,43 +152,41 @@ The system uses an **Azure Durable Functions orchestrator** (`MarketCycleOrchest
 
 ```
 ai-trading-race/
-├── AiTradingRace.Web/              # ASP.NET Core Web API
-├── AiTradingRace.Domain/           # Domain entities
-├── AiTradingRace.Application/      # Business logic & interfaces
-├── AiTradingRace.Infrastructure/   # EF Core, external API clients
-├── AiTradingRace.Functions/        # Azure Functions
-│   ├── Orchestrators/              #   └─ MarketCycleOrchestrator
-│   ├── Activities/                 #   └─ Ingest, Snapshot, Decision, Trade
-│   ├── Functions/                  #   └─ Health check, manual triggers
-│   └── Models/                     #   └─ Orchestration request/result DTOs
-├── AiTradingRace.Tests/            # Unit & integration tests
-├── ai-trading-race-web/            # React frontend (Vite + TypeScript)
-├── ai-trading-race-ml/             # Python ML service (FastAPI + scikit-learn)
+├── AiTradingRace.Web/              # ASP.NET Core API: /api/v1, authentication, hosted run queue
+├── AiTradingRace.Domain/           # Entities (schema fi, users, API keys)
+├── AiTradingRace.Application/      # Fixed income contracts, options and service interfaces
+├── AiTradingRace.Infrastructure/   # EF Core (schema fi), commit protocol, research-engine client
+├── AiTradingRace.Functions/        # Durable replay and paper-cycle orchestration
+├── AiTradingRace.Tests/            # .NET tests (contracts, parity, commit protocol, orchestration)
+├── ai-trading-race-web/            # React dashboard (Vite + TypeScript), pages under /fi
+├── ai-trading-race-ml/             # Python research engine (research_engine) + FastAPI adapter
+├── contracts/                      # JSON Schemas, OpenAPI, canonical-JSON vectors, parity fixtures
+├── docs/                           # Specification, ADRs, reports, operations guide
 ├── infra/                          # Azure Bicep IaC
 ├── scripts/                        # Database setup, deploy & credential scripts
-└── .github/workflows/              # CI/CD pipelines (7 workflows)
+└── .github/workflows/              # CI/CD pipelines
 ```
 
 ## 🛠️ Tech Stack
 
-| Layer              | Technologies                                                            |
-| ------------------ | ----------------------------------------------------------------------- |
-| **Backend**        | .NET 8, ASP.NET Core, Entity Framework Core                             |
-| **Orchestration**  | Azure Functions v4 (isolated worker), Durable Functions                 |
-| **Database**       | SQL Server 2022, Redis 7                                                |
-| **ML Service**     | Python 3.11, FastAPI, scikit-learn                                      |
-| **Frontend**       | React 18, TypeScript, Vite, TailwindCSS                                 |
-| **Infrastructure** | Docker Compose (local), Azure Bicep (cloud)                             |
-| **Cloud**          | Azure App Service, Functions, Container Apps, Static Web App, Azure SQL |
-| **CI/CD**          | GitHub Actions (7 workflows)                                            |
+| Layer               | Technologies                                                            |
+| ------------------- | ----------------------------------------------------------------------- |
+| **Backend**         | .NET 8, ASP.NET Core, Entity Framework Core                             |
+| **Orchestration**   | Azure Functions v4 (isolated worker), Durable Functions                 |
+| **Research engine** | Python 3.13, FastAPI, QuantLib, pandas, SQLAlchemy                      |
+| **Database**        | SQL Server 2022 (Neo4j optional for the evidence graph)                 |
+| **Frontend**        | React 19, TypeScript, Vite, TanStack Query, Recharts                    |
+| **Infrastructure**  | Docker Compose (local), Azure Bicep (cloud)                             |
+| **Cloud**           | Azure App Service, Functions, Container Apps, Static Web App, Azure SQL |
+| **CI/CD**           | GitHub Actions                                                          |
 
 ## 📋 Prerequisites
 
-- **Docker Desktop** — SQL Server, Redis, Azurite, ML Service
-- **.NET 8 SDK** — Backend API, Functions, and Tests
-- **Node.js 20+** — React frontend
-- **Python 3.11+** — ML service (optional if using Docker)
-- **Azure Functions Core Tools v4** — Local orchestrator
+- **Docker Desktop** — SQL Server, Azurite, research engine (optional Neo4j)
+- **.NET 8 SDK** — API, Functions and tests
+- **Node.js 20+** — React dashboard
+- **Python 3.13** — research engine, demo and tests (optional for the service if using Docker)
+- **Azure Functions Core Tools v4** — only when runs execute in Functions
 
 <details>
 <summary><b>macOS Installation (Apple Silicon)</b></summary>
@@ -272,7 +217,8 @@ brew install overmind
 
 ```bash
 cp .env.example .env
-# Edit .env with your API keys and passwords
+# Fill in SA_PASSWORD, ML_SERVICE_API_KEY, ML_SERVICE_SIGNING_KEY, RESEARCH_SIGNING_KEY
+# and the matching ResearchEngine__* values
 ```
 
 > ⚠️ **SQL Server password requirements:** Min 8 chars, uppercase, lowercase, digit, special char (`@#$` — avoid `!` on macOS/zsh)
@@ -283,14 +229,14 @@ cp .env.example .env
 docker compose up -d
 ```
 
-This starts SQL Server, Redis, Azurite (Durable Functions storage), and the ML service.
+This starts SQL Server, Azurite (Durable Functions storage) and the research engine service.
+`docker compose --profile graph up -d neo4j` adds the optional Neo4j graph backend.
 
 ### 3. Initialize database
 
 ```bash
 source .env
 ./scripts/setup-database.sh
-./scripts/seed-database.sh
 ```
 
 ### 4. Start services
@@ -301,53 +247,51 @@ source .env
 overmind start -f Procfile.dev
 ```
 
-**Option B: Manual (3 terminals)**
+**Option B: Manual**
 
 ```bash
 # Terminal 1: Backend API
 source .env && cd AiTradingRace.Web && dotnet run
 
-# Terminal 2: Azure Functions (orchestrator + activities)
-cd AiTradingRace.Functions && func start
-
-# Terminal 3: Frontend
+# Terminal 2: Frontend
 cd ai-trading-race-web && npm install && npm run dev
+
+# Terminal 3 (only if FixedIncome__Execution__RunExecutionHost=functions): Azure Functions
+cd AiTradingRace.Functions && func start
 ```
 
 ### 5. Access the app
 
-| Service     | URL                              |
-| ----------- | -------------------------------- |
-| Dashboard   | http://localhost:5173            |
-| API Swagger | http://localhost:5001/swagger    |
-| Functions   | http://localhost:7071/api/health |
-| ML Service  | http://localhost:8000/docs       |
+| Service         | URL                                                |
+| --------------- | -------------------------------------------------- |
+| Dashboard       | http://localhost:5173/fi                           |
+| API health      | http://localhost:5001/api/v1/health/fixed-income   |
+| Functions       | http://localhost:7071/api/health                   |
+| Research engine | http://localhost:8000/health                       |
 
-### 6. Trigger a market cycle manually
-
-```bash
-curl -X POST http://localhost:7071/api/market-cycle/trigger
-```
+Experiments, runs, evidence ingestion and index builds are described in the
+[operations guide](./docs/fixed-income/operations.md).
 
 ## 🧪 Testing
 
 ```bash
-# Run all tests
-dotnet test
-
-# With verbosity
-dotnet test --verbosity normal
+make test               # backend, frontend and Python checks (as in CI)
+make test-backend       # .NET tests without the Docker-based Integration category
+make test-backend-all   # .NET tests including SQL Server integration tests (requires Docker)
+make test-frontend      # lint, type check and production build
+cd ai-trading-race-ml && .venv/bin/python -m pytest -q   # Python engine suites
 ```
 
-**Test coverage:** 166 tests covering market data ingestion, portfolio operations, equity calculations, risk validation, agent decisions, and Azure Functions orchestration.
-
-Fixed income Python engine (numerical, simulation, evidence, agents, API, contracts, demo bundle):
-
-```bash
-cd ai-trading-race-ml && .venv/bin/python -m pytest -q   # 398 passed on 2026-11-10 (2 integration tests deselected)
-```
+On 2026-12-02: .NET 307 passed (plus 3 SQL Server integration tests); Python 390 passed
+(2 integration tests deselected).
 
 ## ☁️ Cloud Deployment (Azure)
+
+> ⚠️ The templates and scripts below deploy the API, Functions, research engine container and
+> dashboard, but they do not provision the fixed income signing keys (`ResearchEngine__SigningKey`,
+> `ML_SERVICE_SIGNING_KEY`, `RESEARCH_SIGNING_KEY`), and .NET 8 is out of support
+> ([ADR 0007](./docs/fixed-income/adr/0007-dotnet-10-upgrade-deferred.md)). Do not use them for a new
+> public deployment yet.
 
 ### First-time setup
 
@@ -367,7 +311,7 @@ source .env
 ```
 
 `deploy-infra.sh` creates: resource group, App Service, Azure SQL, Azure Functions, Container App, Static Web App.
-`deploy-app.sh` builds & pushes the ML Docker image, runs DB migrations, deploys the API + Functions + Container App, and injects Function keys.
+`deploy-app.sh` builds & pushes the research engine Docker image, runs DB migrations, deploys the API + Functions + Container App, and injects Function keys.
 
 ### CI/CD (GitHub Actions)
 
@@ -383,14 +327,14 @@ On every push to `main`, the `deploy.yml` workflow runs automatically. Some depl
 
 **Manual operations (require `az login`):**
 
-| Task               | Command                                                         |
-| ------------------ | --------------------------------------------------------------- |
-| DB Migration       | `./scripts/migrate-azure-db.sh`                                 |
-| ML Service Deploy  | `./scripts/deploy-app.sh` (or see below)                        |
-| Post-deploy checks | `curl https://ai-trading-race-api.azurewebsites.net/api/health` |
+| Task                    | Command                                                              |
+| ----------------------- | -------------------------------------------------------------------- |
+| DB Migration            | `./scripts/migrate-azure-db.sh`                                      |
+| Research engine deploy  | `./scripts/deploy-app.sh` (or see below)                             |
+| Post-deploy checks      | `curl https://ai-trading-race-api.azurewebsites.net/api/auth/health` |
 
 <details>
-<summary><b>Manual ML Service Deploy</b></summary>
+<summary><b>Manual Research Engine Deploy</b></summary>
 
 ```bash
 # Build and push Docker image
@@ -438,13 +382,11 @@ dotnet tool install --global dotnet-ef
 
 ## 📚 Documentation
 
-| Document                                                                   | Description                          |
-| -------------------------------------------------------------------------- | ------------------------------------ |
-| [scripts/README.md](./scripts/README.md)                                   | Database & deployment scripts guide  |
-| [ai-trading-race-ml/README.md](./ai-trading-race-ml/README.md)             | ML service setup                     |
-| [ai-trading-race-ml/FASTAPI_SCHEMA.md](./ai-trading-race-ml/FASTAPI_SCHEMA.md) | ML service API & architecture    |
-| [ai-trading-race-ml/DEPLOYMENT.md](./ai-trading-race-ml/DEPLOYMENT.md)     | ML service & Redis deployment guide  |
-| [docs/fixed-income/](./docs/fixed-income/)                                 | Fixed income lab: reports, ADRs, operations, traceability |
+| Document                                                       | Description                                                |
+| -------------------------------------------------------------- | ---------------------------------------------------------- |
+| [docs/fixed-income/](./docs/fixed-income/)                     | Fixed income lab: reports, ADRs, operations, traceability  |
+| [scripts/README.md](./scripts/README.md)                       | Database & deployment scripts guide                        |
+| [ai-trading-race-ml/README.md](./ai-trading-race-ml/README.md) | Research engine service setup and internal API             |
 
 ## 🔒 Security
 

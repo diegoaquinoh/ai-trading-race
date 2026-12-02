@@ -10,6 +10,7 @@ intraday execution).
 
 - Additive and reversible: legacy crypto tables, endpoints, `/predict` and the
   five-minute market cycle keep working. New .NET tables live in SQL schema `fi`.
+  (The crypto race was removed afterwards: [ADR 0009](adr/0009-remove-legacy-crypto-race.md).)
 - One numerical/accounting implementation: Python `research_engine`. .NET verifies
   and commits; it never prices, accrues or computes risk.
 - Contract-first: `research_engine/contracts/` (Pydantic) is the source of truth;

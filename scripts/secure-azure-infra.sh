@@ -335,7 +335,7 @@ else
     echo ""
 
     # Get function-specific keys
-    FUNCTIONS=("RunAgentsManual" "TriggerMarketCycle")
+    FUNCTIONS=("FixedIncomeRunStarter")
     for func in "${FUNCTIONS[@]}"; do
         echo "Function key for $func:"
         az functionapp function keys list \
@@ -347,11 +347,8 @@ else
         echo ""
     done
 
-    echo -e "${YELLOW}Store these keys securely in your Web API configuration:${NC}"
-    echo "  az webapp config appsettings set \\"
-    echo "    --name $WEB_APP_NAME \\"
-    echo "    --resource-group $RESOURCE_GROUP \\"
-    echo "    --settings AzureFunctions__Key=<function-key>"
+    echo -e "${YELLOW}Store these keys securely. Callers send one as the x-functions-key header${NC}"
+    echo -e "${YELLOW}to POST /api/fi/runs/{runId}/start (when RunExecutionHost=functions).${NC}"
 fi
 
 echo ""

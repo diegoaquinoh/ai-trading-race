@@ -1,46 +1,46 @@
-# AI Trading Race - ML Service
+# Research Engine Service
 
-Custom ML model for trading decisions, exposed via FastAPI.
+The Python side of the Fixed Income Research Lab: the `research_engine` package (numerical core,
+simulation, evidence, agents and experiments; CLI `fi-research`) and a FastAPI adapter (`app/`) that
+exposes it to the .NET application under `/internal/v1/*`.
 
 ## Setup
 
 ```bash
-# Create virtual environment
-python -m venv venv
-source venv/bin/activate  # Linux/Mac
-# or: venv\Scripts\activate  # Windows
-
-# Install dependencies
-pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 ```
 
 ## Run
 
 ```bash
 # Development
-uvicorn app.main:app --reload --port 8000
+.venv/bin/uvicorn app.main:app --reload --port 8000
 
 # Production
-uvicorn app.main:app --host 0.0.0.0 --port 8000
+.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-## API Endpoints
+The research CLI (`.venv/bin/python -m research_engine`, also installed as `fi-research`) works
+offline without the service; see the
+[operations guide](../docs/fixed-income/operations.md).
 
-| Method | Path       | Description                    |
-| ------ | ---------- | ------------------------------ |
-| GET    | `/health`  | Health check with model status |
-| POST   | `/predict` | Generate trading decision      |
+## Service Endpoints
+
+| Method | Path      | Description                                   |
+| ------ | --------- | --------------------------------------------- |
+| GET    | `/health` | Liveness check (no API key)                   |
+| *      | `/internal/v1/*` | Internal research API (see below)      |
 
 ## Environment Variables
 
-| Variable                    | Description                | Default                    |
-| --------------------------- | -------------------------- | -------------------------- |
-| `ML_SERVICE_MODEL_PATH`     | Path to trained model      | `models/trading_model.pkl` |
-| `ML_SERVICE_MODEL_VERSION`  | Model version string       | `1.0.0`                    |
-| `ML_SERVICE_API_KEY`        | API key for authentication | (required)                 |
-| `ML_SERVICE_ALLOWED_ORIGIN` | CORS allowed origin        | `*`                        |
+| Variable                    | Description                                                        | Default       |
+| --------------------------- | ------------------------------------------------------------------ | ------------- |
+| `ML_SERVICE_API_KEY`        | API key for authentication                                         | (required)    |
+| `ML_SERVICE_ALLOWED_ORIGIN` | CORS allowed origin (unset: localhost dev origins in development)  | -             |
+| `ENVIRONMENT`               | `production` hides `/docs` and refuses public development keys     | `development` |
 
-## Internal API v1 (fixed income research engine)
+## Internal API v1
 
 `app/v1/` exposes `research_engine` to the .NET application under `/internal/v1/*`
 (spec §14.3). The OpenAPI document is committed at
@@ -99,22 +99,20 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 | `ML_SERVICE_WARM_CURVES` | Build all curves + admission report in the background | `true` |
 
 Credentials for live providers come from `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` and are never
-reported. Tests: `.venv/bin/python -m pytest tests/api_v1 tests/test_api.py -q`.
+reported. Tests: `.venv/bin/python -m pytest tests/api_v1 -q`.
 
 ## Project Structure
 
 ```
 ai-trading-race-ml/
 ├── app/
-│   ├── main.py              # FastAPI application
-│   ├── config.py            # Configuration
-│   ├── v1/                  # Internal research API v1 (/internal/v1/*)
-│   ├── models/schemas.py    # Pydantic models
-│   ├── ml/                  # ML predictor & features
-│   ├── services/            # Business logic
-│   └── middleware/          # Authentication
-├── models/                  # Saved ML models
-├── data/                    # Training data
-├── tests/                   # Unit tests
+│   ├── main.py              # FastAPI application (/health)
+│   ├── config.py            # Settings (ML_SERVICE_*)
+│   ├── middleware/          # API key authentication
+│   └── v1/                  # Internal research API v1 (/internal/v1/*)
+├── research_engine/         # Canonical research package (CLI: fi-research)
+├── benchmarks/              # Evidence benchmark questions and results
+├── fixtures/                # Offline market, evidence, instrument and demo fixtures
+├── tests/                   # Unit, contract and replay tests
 └── requirements.txt
 ```

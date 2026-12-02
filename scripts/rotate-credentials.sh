@@ -166,7 +166,7 @@ if [ "$MODE" = "--generate-only" ]; then
     echo ""
     echo "--- ASP.NET Web API / Azure App Service ---"
     echo "  Authentication__Jwt__SecretKey = $JWT_SECRET"
-    echo "  CustomMlAgent__ApiKey          = $ML_API_KEY"
+    echo "  ResearchEngine__ApiKey         = $ML_API_KEY"
     echo "  ConnectionStrings__TradingDb   = $DB_CONNECTION_STRING"
     echo ""
     echo "--- Azure Functions ---"
@@ -250,7 +250,7 @@ if [ "$MODE" = "--azure" ]; then
             --resource-group "$RESOURCE_GROUP" \
             --settings \
                 "Authentication__Jwt__SecretKey=$JWT_SECRET" \
-                "CustomMlAgent__ApiKey=$ML_API_KEY" \
+                "ResearchEngine__ApiKey=$ML_API_KEY" \
                 "ConnectionStrings__TradingDb=$DB_CONNECTION_STRING" \
                 "ASPNETCORE_ENVIRONMENT=Production" \
             > /dev/null 2>&1 && \
@@ -367,8 +367,8 @@ if [ "$MODE" = "--local" ]; then
             echo -e "  ${GREEN}Authentication:Jwt:SecretKey${NC}" || \
             echo -e "  ${RED}Failed to set JWT secret${NC}"
 
-        dotnet user-secrets set "CustomMlAgent:ApiKey" "$ML_API_KEY" --project "$WEB_PROJECT" > /dev/null 2>&1 && \
-            echo -e "  ${GREEN}CustomMlAgent:ApiKey${NC}" || \
+        dotnet user-secrets set "ResearchEngine:ApiKey" "$ML_API_KEY" --project "$WEB_PROJECT" > /dev/null 2>&1 && \
+            echo -e "  ${GREEN}ResearchEngine:ApiKey${NC}" || \
             echo -e "  ${RED}Failed to set ML API key${NC}"
 
         dotnet user-secrets set "ConnectionStrings:TradingDb" "$LOCAL_CONNECTION_STRING" --project "$WEB_PROJECT" > /dev/null 2>&1 && \
@@ -510,9 +510,9 @@ if [ "$MODE" = "--verify" ]; then
         fi
 
         # Test auth is enforced
-        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${WEB_URL}/api/agents/00000000-0000-0000-0000-000000000000/run" 2>/dev/null || echo "000")
+        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${WEB_URL}/api/v1/experiments" 2>/dev/null || echo "000")
         if [ "$AUTH_STATUS" = "401" ]; then
-            echo -e "  ${GREEN}Auth enforcement working (POST /run returns 401)${NC}"
+            echo -e "  ${GREEN}Auth enforcement working (POST /api/v1/experiments returns 401)${NC}"
         else
             echo -e "  ${YELLOW}Auth check returned HTTP $AUTH_STATUS (expected 401)${NC}"
         fi
@@ -542,7 +542,7 @@ if [ "$MODE" = "--verify" ]; then
         fi
 
         # Test function auth is enforced
-        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${FUNC_URL}/api/agents/run" 2>/dev/null || echo "000")
+        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${FUNC_URL}/api/fi/runs/verify/start" 2>/dev/null || echo "000")
         if [ "$AUTH_STATUS" = "401" ]; then
             echo -e "  ${GREEN}Function key enforcement working (returns 401 without key)${NC}"
         else
@@ -633,7 +633,7 @@ if [ "$MODE" = "--verify" ]; then
 
     echo ""
     echo "Manual checks still recommended:"
-    echo "  - Test CORS: curl -H 'Origin: https://evil.com' -I https://<api>/api/leaderboard"
+    echo "  - Test CORS: curl -H 'Origin: https://evil.com' -I https://<api>/api/v1/experiments"
     echo "  - Test rate limiting: Send 150 requests in rapid succession"
     echo "  - Run: npm audit (in frontend directory)"
     echo ""
