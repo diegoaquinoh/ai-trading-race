@@ -36,7 +36,7 @@ def test_internal_openapi_covers_every_endpoint():
     assert set(doc["paths"]) == EXPECTED_PATHS
     schemas = doc["components"]["schemas"]
     assert "TransitionProposal" in schemas and "StrategyResult" in schemas
-    assert "portfolioId" in schemas["PortfolioState"]["properties"]  # contract, not legacy
+    assert "portfolioId" in schemas["PortfolioState"]["properties"]
     assert doc["security"] == [{"ApiKey": []}]
 
 

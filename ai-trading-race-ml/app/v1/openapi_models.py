@@ -190,7 +190,7 @@ def _rename_refs(node: Any, prefix: str) -> Any:
 
 def install(app: FastAPI) -> None:
     """Development /openapi.json: internal paths use ``research.*`` component names so
-    contract schemas never collide with the legacy /predict models."""
+    contract schemas stay apart from the application's own models."""
     original = app.openapi
 
     def openapi() -> dict[str, Any]:

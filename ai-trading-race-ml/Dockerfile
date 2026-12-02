@@ -1,4 +1,4 @@
-# Python ML Service - Production Multi-stage Dockerfile
+# Research engine service (FastAPI + research_engine) - Production Multi-stage Dockerfile
 # Stage 1: Builder - install dependencies
 # Stage 2: Runtime - minimal production image
 
@@ -44,7 +44,6 @@ COPY --chown=appuser:appuser app/ ./app/
 COPY --chown=appuser:appuser research_engine/ ./research_engine/
 COPY --chown=appuser:appuser fixtures/ ./fixtures/
 COPY --chown=appuser:appuser benchmarks/ ./benchmarks/
-COPY --chown=appuser:appuser models/ ./models/
 
 # Switch to non-root user
 USER appuser
@@ -53,16 +52,9 @@ USER appuser
 # ENVIRONMENT=production: docs are hidden and the public development signing keys
 # are refused. Development is an explicit opt-in.
 ENV ENVIRONMENT=production \
-    ML_SERVICE_MODEL_PATH=models/trading_model.pkl \
-    ML_SERVICE_MODEL_VERSION=1.0.0 \
     ML_SERVICE_LOG_LEVEL=INFO \
     ML_SERVICE_API_KEY="" \
-    ML_SERVICE_ALLOWED_ORIGIN="" \
-    ML_SERVICE_REDIS_ENABLED=false \
-    ML_SERVICE_REDIS_HOST=redis \
-    ML_SERVICE_REDIS_PORT=6379 \
-    ML_SERVICE_REDIS_DB=0 \
-    ML_SERVICE_REDIS_TTL_SECONDS=3600
+    ML_SERVICE_ALLOWED_ORIGIN=""
 
 # Expose port
 EXPOSE 8000

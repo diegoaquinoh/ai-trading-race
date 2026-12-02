@@ -1,11 +1,12 @@
 # Pinned for reproducible research manifests (dependency lock hash is recorded per run).
 # Runtime: Python 3.13.
 
-# Web framework (internal FastAPI adapter + legacy /predict)
+# Web framework (internal FastAPI adapter)
 fastapi==0.162.0
 uvicorn[standard]==0.54.0
 pydantic==2.14.3
 pydantic-settings==2.16.2
+python-dotenv==1.2.4  # .env support for pydantic-settings
 
 # Numerical core
 numpy==2.5.4
@@ -21,11 +22,3 @@ tzdata==2026.6
 
 # HTTP client (source adapters, model providers)
 httpx==0.28.1
-
-# Legacy crypto ML path (kept readable during migration)
-scikit-learn==1.9.1
-joblib==1.6.0
-ta==0.11.0
-redis==8.1.0
-slowapi==0.1.10
-python-dotenv==1.2.4
