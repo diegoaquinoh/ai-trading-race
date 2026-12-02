@@ -10,7 +10,6 @@ namespace AiTradingRace.Functions.FixedIncome;
 /// durable history checkpoints between cycles and a host restart resumes at the next cycle.
 /// Deterministic: the workflow (<see cref="FixedIncomeReplayOrchestration"/>) never reads the
 /// wall clock; non-deterministic I/O (engine calls, SQL) runs only inside activities.
-/// The legacy <c>MarketCycleOrchestrator</c> is independent and untouched.
 /// </summary>
 public sealed class FixedIncomeReplayOrchestrator
 {

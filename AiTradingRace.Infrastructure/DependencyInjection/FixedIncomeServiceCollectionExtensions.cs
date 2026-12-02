@@ -13,8 +13,7 @@ public static class FixedIncomeServiceCollectionExtensions
     /// <summary>
     /// Registers the fixed income transactional authority (spec 5.1): research-engine
     /// client, proposal verifier, commit service, decision audit, experiments and
-    /// dashboard queries, and the application-mode run executor. Additive: legacy crypto
-    /// services are untouched.
+    /// dashboard queries, and the application-mode run executor.
     /// </summary>
     public static IServiceCollection AddFixedIncomeServices(this IServiceCollection services, IConfiguration configuration)
     {

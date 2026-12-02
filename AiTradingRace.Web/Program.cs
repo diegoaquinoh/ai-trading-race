@@ -1,11 +1,8 @@
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
-using AiTradingRace.Application.DependencyInjection;
 using AiTradingRace.Infrastructure.DependencyInjection;
 using AiTradingRace.Web.Authentication;
-using AiTradingRace.Web.Components;
-using AiTradingRace.Web.Data;
 using AiTradingRace.Web.FixedIncome;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.RateLimiting;
@@ -32,20 +29,11 @@ builder.Services.AddCors(options =>
 // API Controllers
 builder.Services.AddControllers();
 
-// Blazor (kept for now, will be removed when React is ready)
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
-
-builder.Services.AddApplicationServices();
-
-// Register infrastructure services with real AI model routing
-// Each agent's ModelProvider determines which client is used
+// Database and fixed income services
 builder.Services.AddInfrastructureServices(builder.Configuration);
 
 // Fixed income run queue (in-process background worker; executor arrives in a later wave)
 builder.Services.AddFixedIncomeRunQueue();
-
-builder.Services.AddSingleton<WeatherForecastService>();
 
 // ═══════════════════════════════════════════════════════════════════════════
 // AUTHENTICATION CONFIGURATION
@@ -192,8 +180,6 @@ if (!app.Environment.IsDevelopment())
     });
 }
 
-app.UseStaticFiles();
-
 // Enable CORS
 app.UseCors("ReactDevServer");
 
@@ -204,13 +190,7 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.UseAntiforgery();
-
 // API endpoints
 app.MapControllers();
-
-// Blazor (kept for now)
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
 
 app.Run();

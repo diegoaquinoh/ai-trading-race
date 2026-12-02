@@ -5,10 +5,10 @@ namespace AiTradingRace.Domain.Entities;
 /// </summary>
 public enum UserRole
 {
-    /// <summary>Can view own agents and data.</summary>
+    /// <summary>Can read evidence and request research notes.</summary>
     User = 0,
     
-    /// <summary>Can run agents and view all data.</summary>
+    /// <summary>Can also create experiments, start or cancel runs and trigger admin jobs.</summary>
     Operator = 1,
     
     /// <summary>Full administrative access.</summary>
