@@ -10,10 +10,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     const location = useLocation();
 
     const navItems = [
-        { path: '/', icon: 'fas fa-chart-bar', label: 'Dashboard' },
-        { path: '/agents', icon: 'fas fa-robot', label: 'Agents' },
         { path: '/fi', icon: 'fas fa-university', label: 'Fixed Income Lab' },
-        { path: '/about', icon: 'fas fa-info-circle', label: 'About' },
     ];
 
     return (
@@ -36,20 +33,6 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                                 <span className="sidebar-link-label">{item.label}</span>
                             </Link>
                         ))}
-                    </div>
-
-                    <div className="nav-section">
-                        <span className="nav-section-title">Quick Stats</span>
-                        <div className="sidebar-stats">
-                            <div className="stat-item">
-                                <span className="stat-label">Active Agents</span>
-                                <span className="stat-value">3</span>
-                            </div>
-                            <div className="stat-item">
-                                <span className="stat-label">Total Trades</span>
-                                <span className="stat-value">142</span>
-                            </div>
-                        </div>
                     </div>
                 </nav>
 

@@ -7,7 +7,7 @@ export function Footer() {
         <footer className="footer">
             <div className="footer-content">
                 <div className="footer-left">
-                    <span className="footer-brand">AI Trading Race</span>
+                    <span className="footer-brand">Fixed Income Research Lab</span>
                     <span className="footer-separator"></span>
                     <span className="footer-copyright">© {currentYear} Diego Aquino</span>
                 </div>
