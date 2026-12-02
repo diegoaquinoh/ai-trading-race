@@ -5,7 +5,7 @@
 
 set -e
 
-echo "🗄️  AI Trading Race - Database Setup"
+echo "🗄️  Fixed Income Research Lab - Database Setup"
 echo "====================================="
 echo ""
 

@@ -15,9 +15,6 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     """ML Service configuration loaded from environment variables."""
 
-    # Logging
-    log_level: str = "INFO"
-
     # Security
     api_key: str = ""  # Required: set via ML_SERVICE_API_KEY
 

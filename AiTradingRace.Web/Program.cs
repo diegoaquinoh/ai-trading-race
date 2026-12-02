@@ -29,6 +29,9 @@ builder.Services.AddCors(options =>
 // API Controllers
 builder.Services.AddControllers();
 
+// RFC 7807 bodies for unhandled exceptions (UseExceptionHandler below)
+builder.Services.AddProblemDetails();
+
 // Database and fixed income services
 builder.Services.AddInfrastructureServices(builder.Configuration);
 
@@ -165,7 +168,7 @@ var app = builder.Build();
 
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
+    app.UseExceptionHandler();
     app.UseHsts();
     app.UseHttpsRedirection();
 

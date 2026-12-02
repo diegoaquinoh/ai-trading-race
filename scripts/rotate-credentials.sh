@@ -114,11 +114,11 @@ echo -e "${GREEN}Pre-flight checks passed${NC}"
 echo ""
 
 # -------------------------------------------------------------------
-# Task 5.1: Generate New Secrets
+# Generate New Secrets
 # -------------------------------------------------------------------
 
 echo "============================================="
-echo -e "${CYAN}Task 5.1: Generate New Secrets${NC}"
+echo -e "${CYAN}Generate New Secrets${NC}"
 echo "============================================="
 echo ""
 
@@ -200,7 +200,7 @@ fi
 
 if [ "$MODE" = "--azure" ]; then
     echo "============================================="
-    echo -e "${CYAN}Task 5.2: Update Azure Resources${NC}"
+    echo -e "${CYAN}Update Azure Resources${NC}"
     echo "============================================="
     echo ""
 
@@ -222,7 +222,7 @@ if [ "$MODE" = "--azure" ]; then
     ERRORS=0
 
     # ---------------------------------------------------------------
-    # 5.2.1: Update SQL Server admin password
+    # Update SQL Server admin password
     # ---------------------------------------------------------------
     echo -e "${CYAN}[1/4] Updating SQL Server admin password...${NC}"
 
@@ -240,7 +240,7 @@ if [ "$MODE" = "--azure" ]; then
     echo ""
 
     # ---------------------------------------------------------------
-    # 5.2.2: Update Web App (ASP.NET API) settings
+    # Update Web App (ASP.NET API) settings
     # ---------------------------------------------------------------
     echo -e "${CYAN}[2/4] Updating Web App settings...${NC}"
 
@@ -263,7 +263,7 @@ if [ "$MODE" = "--azure" ]; then
     echo ""
 
     # ---------------------------------------------------------------
-    # 5.2.3: Update Function App settings
+    # Update Function App settings
     # ---------------------------------------------------------------
     echo -e "${CYAN}[3/4] Updating Function App settings...${NC}"
 
@@ -283,7 +283,7 @@ if [ "$MODE" = "--azure" ]; then
     echo ""
 
     # ---------------------------------------------------------------
-    # 5.2.4: Update ML Container App secrets and env vars
+    # Update ML Container App secrets and env vars
     # ---------------------------------------------------------------
     echo -e "${CYAN}[4/4] Updating ML Container App secrets...${NC}"
 
@@ -334,7 +334,7 @@ if [ "$MODE" = "--azure" ]; then
     echo "     gh secret set JWT_SECRET_KEY --body '$JWT_SECRET'"
     echo "     gh secret set ML_SERVICE_API_KEY --body '$ML_API_KEY'"
     echo "     gh secret set SA_PASSWORD --body '$DB_PASSWORD'"
-    echo "  3. Test all endpoints (see SECURITY_IMPLEMENTATION.md section 5)"
+    echo "  3. Test the endpoints listed by: $0 --verify"
     echo ""
     exit 0
 fi
@@ -345,7 +345,7 @@ fi
 
 if [ "$MODE" = "--local" ]; then
     echo "============================================="
-    echo -e "${CYAN}Task 5.2: Update Local Development Secrets${NC}"
+    echo -e "${CYAN}Update Local Development Secrets${NC}"
     echo "============================================="
     echo ""
 

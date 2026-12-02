@@ -80,7 +80,7 @@ Generates a SQL script from EF Core migrations for manual review/application.
 
 ### 3. `secure-azure-infra.sh`
 
-Applies Phase 4 security hardening to Azure infrastructure (see `SECURITY_IMPLEMENTATION.md`).
+Applies security hardening to the Azure infrastructure.
 
 ```bash
 # With default resource names
@@ -110,7 +110,7 @@ AZURE_RESOURCE_GROUP=my-rg AZURE_FUNC_APP_NAME=my-func ./scripts/secure-azure-in
 
 ### 4. `rotate-credentials.sh`
 
-Generates and deploys new credentials across all environments (see `SECURITY_IMPLEMENTATION.md` Phase 5).
+Generates and deploys new credentials across all environments.
 
 ```bash
 # Generate and display secrets (no deployment)

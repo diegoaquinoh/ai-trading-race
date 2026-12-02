@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # SQL Server database
   sqlserver:
@@ -35,7 +33,6 @@ services:
     environment:
       # Production unless a developer opts in: hides /docs and refuses the public dev signing key.
       - ENVIRONMENT=${ML_SERVICE_ENVIRONMENT:-production}
-      - ML_SERVICE_LOG_LEVEL=INFO
       - ML_SERVICE_API_KEY=${ML_SERVICE_API_KEY:?ML_SERVICE_API_KEY environment variable is required}
       - ML_SERVICE_ALLOWED_ORIGIN=${ML_SERVICE_ALLOWED_ORIGIN:-http://localhost:5173}
       # Internal research API v1 (/internal/v1/*). The signing key is shared with .NET

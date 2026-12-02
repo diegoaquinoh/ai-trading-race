@@ -39,13 +39,6 @@ export function Header({ onToggleSidebar, sidebarOpen }: HeaderProps) {
                     Fixed Income
                 </Link>
             </nav>
-
-            <div className="header-right">
-                <div className="header-status">
-                    <span className="status-dot"></span>
-                    <span className="status-text">Live</span>
-                </div>
-            </div>
         </header>
     );
 }

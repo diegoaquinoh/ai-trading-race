@@ -35,13 +35,6 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                         ))}
                     </div>
                 </nav>
-
-                <div className="sidebar-footer">
-                    <div className="sidebar-version">
-                        <span>v2.2.0</span>
-                        <span className="version-env">Development</span>
-                    </div>
-                </div>
             </aside>
         </>
     );

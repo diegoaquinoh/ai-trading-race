@@ -5,7 +5,7 @@
 
 set -e
 
-echo "🔨 Generating SQL Migration Script for AI Trading Race"
+echo "🔨 Generating SQL Migration Script for the Fixed Income Research Lab"
 echo "======================================================="
 echo ""
 

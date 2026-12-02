@@ -33,8 +33,9 @@ the shared hosting, CI and deployment scaffolding.
 
 - Applying the migration deletes any crypto race data. Its rollback recreates the tables with their
   original seed rows only.
-- A local `ai-trading-race-ml/.env` that still sets `ML_SERVICE_MODEL_*` or `ML_SERVICE_REDIS_*`
-  must drop those lines: unknown `ML_SERVICE_*` keys in a dotenv file are rejected at startup.
+- A local `ai-trading-race-ml/.env` that still sets `ML_SERVICE_MODEL_*`, `ML_SERVICE_REDIS_*` or the
+  never-read `ML_SERVICE_LOG_LEVEL` must drop those lines: unknown `ML_SERVICE_*` keys in a dotenv
+  file are rejected at startup.
 - The Bicep templates now point `ResearchEngine__BaseUrl` and `ResearchEngine__ApiKey` at the research
   engine container; the signing keys are still not provisioned for a cloud deployment.
 - The specification (§4) and the implementation plan describe the repository before this removal

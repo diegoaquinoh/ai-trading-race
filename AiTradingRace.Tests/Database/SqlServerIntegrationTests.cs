@@ -25,9 +25,7 @@ public class SqlServerIntegrationTests : IAsyncLifetime
 
     public SqlServerIntegrationTests()
     {
-        _sqlContainer = new MsSqlBuilder()
-            .WithImage("mcr.microsoft.com/mssql/server:2022-latest")
-            .Build();
+        _sqlContainer = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
     }
 
     public async Task InitializeAsync()

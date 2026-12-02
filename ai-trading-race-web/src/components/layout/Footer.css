@@ -42,24 +42,6 @@
   background: var(--border-light);
 }
 
-.footer-right {
-  display: flex;
-  align-items: center;
-}
-
-.footer-status {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.footer-status .status-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--secondary);
-}
-
 @media (max-width: 768px) {
   .footer-content {
     padding: 0 var(--space-4);

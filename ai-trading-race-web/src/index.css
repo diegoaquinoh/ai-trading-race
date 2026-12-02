@@ -169,6 +169,4 @@ td {
 
 .positive { color: var(--secondary) !important; }
 .negative { color: var(--danger) !important; }
-.text-green { color: var(--secondary); }
-.text-muted { color: var(--text-muted); }
 .mono { font-family: var(--font-mono); }

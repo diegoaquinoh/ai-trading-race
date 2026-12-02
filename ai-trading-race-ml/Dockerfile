@@ -52,7 +52,6 @@ USER appuser
 # ENVIRONMENT=production: docs are hidden and the public development signing keys
 # are refused. Development is an explicit opt-in.
 ENV ENVIRONMENT=production \
-    ML_SERVICE_LOG_LEVEL=INFO \
     ML_SERVICE_API_KEY="" \
     ML_SERVICE_ALLOWED_ORIGIN=""
 

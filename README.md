@@ -173,7 +173,7 @@ ai-trading-race/
 | ------------------- | ----------------------------------------------------------------------- |
 | **Backend**         | .NET 8, ASP.NET Core, Entity Framework Core                             |
 | **Orchestration**   | Azure Functions v4 (isolated worker), Durable Functions                 |
-| **Research engine** | Python 3.13, FastAPI, QuantLib, pandas, SQLAlchemy                      |
+| **Research engine** | Python 3.13, FastAPI, QuantLib, NumPy, SQLAlchemy                       |
 | **Database**        | SQL Server 2022 (Neo4j optional for the evidence graph)                 |
 | **Frontend**        | React 19, TypeScript, Vite, TanStack Query, Recharts                    |
 | **Infrastructure**  | Docker Compose (local), Azure Bicep (cloud)                             |
