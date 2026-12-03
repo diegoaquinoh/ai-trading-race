@@ -41,14 +41,14 @@ One startup command (from the repository root, after configuring `.env`):
 
 ```bash
 cp .env.example .env            # fill in secrets (section 3)
-overmind start -f Procfile.dev  # docker compose up (SQL Server, Redis, Azurite, ml-service) + Functions + API + React
+overmind start -f Procfile.dev  # docker compose up (SQL Server, Azurite, ml-service) + Functions + API + React
 ```
 
 `Procfile.dev` runs `docker compose up`, `func start` (Functions), `dotnet watch run` (API) and
 `npm run dev` (React). Equivalent manual steps:
 
 ```bash
-docker compose up -d sqlserver redis azurite ml-service    # ml-service = FastAPI + research_engine on :8000
+docker compose up -d sqlserver azurite ml-service          # ml-service = FastAPI + research_engine on :8000
 docker compose --profile graph up -d neo4j                  # optional graph backend (127.0.0.1:7474/7687)
 source .env && ./scripts/setup-database.sh                  # database + EF migrations (section 4)
 cd AiTradingRace.Web && dotnet run                          # API (Swagger at /swagger)
@@ -56,8 +56,8 @@ cd AiTradingRace.Functions && func start                    # only if FixedIncom
 cd ai-trading-race-web && npm install && npm run dev        # dashboard; fixed income pages under /fi
 ```
 
-Compose publishes every port on `127.0.0.1` only, Redis requires `REDIS_PASSWORD`, and the ML
-container runs with `ENVIRONMENT=production` (no `/docs`, no public development signing keys) unless
+Compose publishes every port on `127.0.0.1` only, and the ML container runs with
+`ENVIRONMENT=production` (no `/docs`, no public development signing keys) unless
 `ML_SERVICE_ENVIRONMENT=development` is set.
 
 Without Docker for Python: `cd ai-trading-race-ml && .venv/bin/uvicorn app.main:app --port 8000`
@@ -86,7 +86,6 @@ manifests record resolved non-secret settings only.
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Python | hosted provider keys (none are configured for this project) |
 | `ResearchEngine__BaseUrl` | .NET | Python service URL (`http://localhost:8000`) |
 | `ConnectionStrings__TradingDb`, `SA_PASSWORD` | .NET / compose | SQL Server |
-| `REDIS_PASSWORD` | compose | Redis `requirepass`; passed to the ML service as `ML_SERVICE_REDIS_PASSWORD` |
 | `ML_SERVICE_ENVIRONMENT` | compose | `ENVIRONMENT` of the ML container (default `production`) |
 | `NEO4J_URI`, `NEO4J_USER`, `NEO4J_PASSWORD` | Python `--graph neo4j` | Neo4j backend (loopback-only development default) |
 | `FI_RESEARCH_HOME`, `FI_RESEARCH_DB_URL` | Python | evidence home; SQL Server research store |
@@ -96,8 +95,10 @@ make fixtures reproducible. They are never valid in application mode.
 
 ## 4. Migrations
 
-**.NET (schema `fi`):** `AddFixedIncomeSchema` (2026-11-05) and `AddFixedIncomeRunCheckpoints`
-(2026-11-08), additive, with no change to legacy tables.
+**.NET:** `AddFixedIncomeSchema` (2026-11-05) and `AddFixedIncomeRunCheckpoints` (2026-11-08)
+create and extend schema `fi`. `RemoveLegacyCryptoSchema` (2026-12-02) drops the tables of the
+retired crypto race ([ADR 0009](adr/0009-remove-legacy-crypto-race.md)) and leaves `fi`, `Users` and
+`ApiKeys` untouched; rolling it back recreates those tables with their seed rows only.
 
 ```bash
 dotnet ef database update --project AiTradingRace.Infrastructure --startup-project AiTradingRace.Web
@@ -106,8 +107,11 @@ dotnet ef migrations list  --project AiTradingRace.Infrastructure --startup-proj
 dotnet ef database update <migration-before-AddFixedIncomeSchema> --project AiTradingRace.Infrastructure --startup-project AiTradingRace.Web
 ```
 
-`FixedIncomeMigrationTests` checks that the migration touches only `fi` and that the model snapshot
-is current.
+`FixedIncomeMigrationTests` checks that `AddFixedIncomeSchema` touches only `fi`, that
+`RemoveLegacyCryptoSchema` drops only the retired tables, and that the model snapshot is current.
+`SqlServerIntegrationTests` (category `Integration`, needs Docker) applies every migration on SQL
+Server 2022, checks that exactly the model's tables remain, and rolls `RemoveLegacyCryptoSchema` back
+and forward.
 
 **Python research store (schema `research`):** `ResearchStore.create()` creates the schema if needed
 and applies each numbered migration in `research_engine/evidence/store.py::MIGRATIONS` above the

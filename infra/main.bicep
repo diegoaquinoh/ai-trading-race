@@ -12,12 +12,6 @@ param jwtSecretKey string
 @secure()
 param mlApiKey string
 
-@secure()
-param azureOpenAiApiKey string = ''
-param azureOpenAiEndpoint string = ''
-param azureOpenAiGPT4oMiniDeploymentName string = ''
-param azureOpenAiGPT41NanoDeploymentName string = ''
-
 param ghcrUsername string
 
 @secure()
@@ -53,7 +47,7 @@ module staticWebApp 'modules/static-web-app.bicep' = {
   }
 }
 
-// 3. Container Apps - ML service (no dependencies, deployed before app-service)
+// 3. Container Apps - research engine service (no dependencies, deployed before app-service)
 module containerApps 'modules/container-apps.bicep' = {
   name: 'containerApps'
   params: {
@@ -90,10 +84,6 @@ module functions 'modules/functions.bicep' = {
     sqlDatabaseName: sql.outputs.databaseName
     sqlAdminPassword: sqlAdminPassword
     webAppOutboundIps: appService.outputs.outboundIpAddresses
-    azureOpenAiApiKey: azureOpenAiApiKey
-    azureOpenAiEndpoint: azureOpenAiEndpoint
-    azureOpenAiGPT4oMiniDeploymentName: azureOpenAiGPT4oMiniDeploymentName
-    azureOpenAiGPT41NanoDeploymentName: azureOpenAiGPT41NanoDeploymentName
     mlApiKey: mlApiKey
     mlAppFqdn: containerApps.outputs.mlAppFqdn
   }

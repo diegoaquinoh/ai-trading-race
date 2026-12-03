@@ -7,20 +7,34 @@ using Microsoft.EntityFrameworkCore.Migrations.Operations;
 
 namespace AiTradingRace.Tests.FixedIncome;
 
-/// <summary>The AddFixedIncomeSchema migration is additive (fi objects only) and the snapshot matches the model.</summary>
+/// <summary>
+/// The AddFixedIncomeSchema migration is additive (fi objects only), RemoveLegacyCryptoSchema drops
+/// only the retired crypto race tables, and the snapshot matches the model.
+/// </summary>
 public class FixedIncomeMigrationTests
 {
+    private static readonly string[] LegacyCryptoTables =
+    {
+        "Agents", "DecisionLogs", "DetectedRegimes", "EquitySnapshots", "MarketAssets", "MarketCandles",
+        "Portfolios", "Positions", "RegimeNodes", "RuleEdges", "RuleNodes", "Trades",
+    };
+
     private static TradingDbContext SqlServerContext() =>
         new(new DbContextOptionsBuilder<TradingDbContext>()
             .UseSqlServer("Server=localhost;Database=design-only;User Id=x;Password=y;TrustServerCertificate=True")
             .Options);
 
+    private static Migration CreateMigration(string name)
+    {
+        var migrationType = typeof(TradingDbContext).Assembly.GetTypes()
+            .Single(t => typeof(Migration).IsAssignableFrom(t) && t.Name == name);
+        return (Migration)Activator.CreateInstance(migrationType)!;
+    }
+
     [Fact]
     public void AddFixedIncomeSchema_TouchesOnlyTheFiSchema()
     {
-        var migrationType = typeof(TradingDbContext).Assembly.GetTypes()
-            .Single(t => typeof(Migration).IsAssignableFrom(t) && t.Name == "AddFixedIncomeSchema");
-        var migration = (Migration)Activator.CreateInstance(migrationType)!;
+        var migration = CreateMigration("AddFixedIncomeSchema");
 
         Assert.NotEmpty(migration.UpOperations);
         Assert.All(migration.UpOperations, op =>
@@ -39,7 +53,28 @@ public class FixedIncomeMigrationTests
     }
 
     [Fact]
-    public void ModelSnapshot_MatchesCurrentModel_ExceptLegacySeedTimestamps()
+    public void RemoveLegacyCryptoSchema_DropsOnlyTheLegacyCryptoTables()
+    {
+        var migration = CreateMigration("RemoveLegacyCryptoSchema");
+        var expected = LegacyCryptoTables.Order().ToList();
+
+        var dropped = migration.UpOperations.Select(op => Assert.IsType<DropTableOperation>(op)).ToList();
+        Assert.All(dropped, op => Assert.Null(op.Schema));
+        Assert.Equal(expected, dropped.Select(op => op.Name).Order().ToList());
+
+        // Down recreates the same tables (plus their seed rows and indexes) and nothing else.
+        Assert.All(migration.DownOperations, op => Assert.Contains(op switch
+        {
+            CreateTableOperation t when t.Schema is null => t.Name,
+            CreateIndexOperation i when i.Schema is null => i.Table,
+            InsertDataOperation d when d.Schema is null => d.Table,
+            _ => "unexpected:" + op.GetType().Name,
+        }, LegacyCryptoTables));
+        Assert.Equal(expected, migration.DownOperations.OfType<CreateTableOperation>().Select(op => op.Name).Order().ToList());
+    }
+
+    [Fact]
+    public void ModelSnapshot_MatchesCurrentModel()
     {
         using var db = SqlServerContext();
         var snapshotType = typeof(TradingDbContext).Assembly.GetTypes().Single(t => typeof(ModelSnapshot).IsAssignableFrom(t));
@@ -56,7 +91,6 @@ public class FixedIncomeMigrationTests
         var differences = db.GetService<IMigrationsModelDiffer>()
             .GetDifferences(snapshotModel.GetRelationalModel(), current.GetRelationalModel());
 
-        // Legacy seed rows use DateTime.UtcNow, so only their CreatedAt values may differ.
-        Assert.All(differences, op => Assert.IsType<UpdateDataOperation>(op));
+        Assert.Empty(differences);
     }
 }

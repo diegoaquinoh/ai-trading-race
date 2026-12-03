@@ -2,7 +2,7 @@
 
 # Azure Infrastructure Security Script
 # Configures IP restrictions, SQL firewall, and internal ingress
-# for the AI Trading Race platform.
+# for the Fixed Income Research Lab platform.
 
 set -e
 
@@ -75,11 +75,11 @@ echo ""
 ERRORS=0
 
 # -------------------------------------------------------------------
-# Task 4.1: Configure Function App IP Restrictions
+# Configure Function App IP Restrictions
 # -------------------------------------------------------------------
 
 echo "============================================="
-echo -e "${CYAN}Task 4.1: Function App IP Restrictions${NC}"
+echo -e "${CYAN}Function App IP Restrictions${NC}"
 echo "============================================="
 echo ""
 
@@ -177,11 +177,11 @@ fi
 echo ""
 
 # -------------------------------------------------------------------
-# Task 4.2: Configure SQL Server Firewall
+# Configure SQL Server Firewall
 # -------------------------------------------------------------------
 
 echo "============================================="
-echo -e "${CYAN}Task 4.2: SQL Server Firewall Rules${NC}"
+echo -e "${CYAN}SQL Server Firewall Rules${NC}"
 echo "============================================="
 echo ""
 
@@ -265,11 +265,11 @@ fi
 echo ""
 
 # -------------------------------------------------------------------
-# Task 4.3: Configure ML Container App Internal Ingress
+# Configure ML Container App Internal Ingress
 # -------------------------------------------------------------------
 
 echo "============================================="
-echo -e "${CYAN}Task 4.3: ML Container App Internal Ingress${NC}"
+echo -e "${CYAN}ML Container App Internal Ingress${NC}"
 echo "============================================="
 echo ""
 
@@ -311,11 +311,11 @@ fi
 echo ""
 
 # -------------------------------------------------------------------
-# Task 4.4: Retrieve Function Keys
+# Retrieve Function Keys
 # -------------------------------------------------------------------
 
 echo "============================================="
-echo -e "${CYAN}Task 4.4: Retrieve Function Keys${NC}"
+echo -e "${CYAN}Retrieve Function Keys${NC}"
 echo "============================================="
 echo ""
 
@@ -335,7 +335,7 @@ else
     echo ""
 
     # Get function-specific keys
-    FUNCTIONS=("RunAgentsManual" "TriggerMarketCycle")
+    FUNCTIONS=("FixedIncomeRunStarter")
     for func in "${FUNCTIONS[@]}"; do
         echo "Function key for $func:"
         az functionapp function keys list \
@@ -347,11 +347,8 @@ else
         echo ""
     done
 
-    echo -e "${YELLOW}Store these keys securely in your Web API configuration:${NC}"
-    echo "  az webapp config appsettings set \\"
-    echo "    --name $WEB_APP_NAME \\"
-    echo "    --resource-group $RESOURCE_GROUP \\"
-    echo "    --settings AzureFunctions__Key=<function-key>"
+    echo -e "${YELLOW}Store these keys securely. Callers send one as the x-functions-key header${NC}"
+    echo -e "${YELLOW}to POST /api/fi/runs/{runId}/start (when RunExecutionHost=functions).${NC}"
 fi
 
 echo ""

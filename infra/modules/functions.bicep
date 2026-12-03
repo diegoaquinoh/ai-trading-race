@@ -7,16 +7,7 @@ param sqlAdminPassword string
 
 param webAppOutboundIps string
 
-// AI & external service configuration
-@secure()
-param azureOpenAiApiKey string = ''
-param azureOpenAiEndpoint string = ''
-param azureOpenAiGPT4oMiniDeploymentName string = ''
-param azureOpenAiGPT41NanoDeploymentName string = ''
-
-param coinGeckoBaseUrl string = 'https://api.coingecko.com/api/v3/'
-param coinGeckoApiKey string = ''
-
+// Research engine service
 @secure()
 param mlApiKey string = ''
 param mlAppFqdn string = ''
@@ -84,20 +75,9 @@ resource functionApp 'Microsoft.Web/sites@2023-12-01' = {
           name: 'ConnectionStrings__TradingDb'
           value: 'Server=tcp:${sqlServerFqdn},1433;Initial Catalog=${sqlDatabaseName};Persist Security Info=False;User ID=sqladmin;Password=${sqlAdminPassword};MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;'
         }
-        // CoinGecko - market data ingestion
-        { name: 'CoinGecko__BaseUrl', value: coinGeckoBaseUrl }
-        { name: 'CoinGecko__TimeoutSeconds', value: '30' }
-        { name: 'CoinGecko__DefaultDays', value: '1' }
-        { name: 'CoinGecko__ApiKey', value: coinGeckoApiKey }
-        // Azure OpenAI - agent decisions
-        { name: 'AzureOpenAI__Endpoint', value: azureOpenAiEndpoint }
-        { name: 'AzureOpenAI__ApiKey', value: azureOpenAiApiKey }
-        { name: 'AzureOpenAI__GPT4_o_Mini_DeploymentName', value: azureOpenAiGPT4oMiniDeploymentName }
-        { name: 'AzureOpenAI__GPT4_1_nano_DeploymentName', value: azureOpenAiGPT41NanoDeploymentName }
-        // Custom ML Agent
-        { name: 'CustomMlAgent__BaseUrl', value: mlAppFqdn != '' ? 'https://${mlAppFqdn}' : '' }
-        { name: 'CustomMlAgent__ApiKey', value: mlApiKey }
-        { name: 'CustomMlAgent__TimeoutSeconds', value: '60' }
+        // Research engine (ResearchEngine__SigningKey is not provisioned by these templates yet)
+        { name: 'ResearchEngine__BaseUrl', value: mlAppFqdn != '' ? 'https://${mlAppFqdn}' : '' }
+        { name: 'ResearchEngine__ApiKey', value: mlApiKey }
       ]
       ipSecurityRestrictions: concat(
         [

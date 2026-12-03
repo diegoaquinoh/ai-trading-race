@@ -91,7 +91,7 @@ def start(app: FastAPI, settings) -> None:
         return
     try:
         engine = build_engine(settings)
-    except Exception as exc:  # legacy endpoints keep working without the engine
+    except Exception as exc:  # /health keeps answering; /internal/v1 reports the error (503)
         log.exception("research engine failed to start")
         app.state.research_engine_error = f"{type(exc).__name__}: {exc}"
         return

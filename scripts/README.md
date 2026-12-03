@@ -1,6 +1,6 @@
 # Scripts
 
-This directory contains scripts for managing the AI Trading Race platform.
+This directory contains scripts for managing the Fixed Income Research Lab platform.
 
 ## Environment Variables
 
@@ -40,8 +40,7 @@ All scripts and Docker Compose now use environment variables for configuration. 
 | `SQL_SERVER` | `localhost` | SQL Server host |
 | `SQL_PORT` | `1433` | SQL Server port |
 | `SQL_USER` | `sa` | SQL Server username |
-| `STARTING_BALANCE` | `100000.00` | Initial portfolio balance |
-| `ML_SERVICE_API_KEY` | `$ML_SERVICE_API_KEY` | ML service API key |
+| `ML_SERVICE_API_KEY` | `$ML_SERVICE_API_KEY` | Research engine service API key |
 
 > **Note:** Docker Compose automatically reads the `.env` file in the project root. You don't need to source it for Docker commands.
 
@@ -66,25 +65,7 @@ SA_PASSWORD='MyPassword123@' ./scripts/setup-database.sh
 - Creates the database if it doesn't exist
 - Applies EF Core migrations
 
-### 2. `seed-database.sh`
-
-Populates the database with initial test data.
-
-```bash
-# With environment variables
-source .env
-./scripts/seed-database.sh
-
-# Or inline
-SA_PASSWORD='MyPassword123!' ./scripts/seed-database.sh
-```
-
-**What it does:**
-- Adds tradeable assets (BTC, ETH)
-- Creates test agents with different AI providers
-- Sets up portfolios with starting balance
-
-### 3. `generate-migration-script.sh`
+### 2. `generate-migration-script.sh`
 
 Generates a SQL script from EF Core migrations for manual review/application.
 
@@ -97,9 +78,9 @@ Generates a SQL script from EF Core migrations for manual review/application.
 - Outputs to `database-scripts/migrations.sql`
 - Useful for production deployments or manual review
 
-### 4. `secure-azure-infra.sh`
+### 3. `secure-azure-infra.sh`
 
-Applies Phase 4 security hardening to Azure infrastructure (see `SECURITY_IMPLEMENTATION.md`).
+Applies security hardening to the Azure infrastructure.
 
 ```bash
 # With default resource names
@@ -127,9 +108,9 @@ AZURE_RESOURCE_GROUP=my-rg AZURE_FUNC_APP_NAME=my-func ./scripts/secure-azure-in
 
 **Prerequisites:** Azure CLI installed and logged in (`az login`).
 
-### 5. `rotate-credentials.sh`
+### 4. `rotate-credentials.sh`
 
-Generates and deploys new credentials across all environments (see `SECURITY_IMPLEMENTATION.md` Phase 5).
+Generates and deploys new credentials across all environments.
 
 ```bash
 # Generate and display secrets (no deployment)
@@ -174,10 +155,7 @@ source .env
 # 4. Setup database
 ./scripts/setup-database.sh
 
-# 5. Seed with test data
-./scripts/seed-database.sh
-
-# 6. Verify
+# 5. Verify
 docker exec ai-trading-sqlserver /opt/mssql-tools18/bin/sqlcmd \
   -S localhost -U sa -P "$SA_PASSWORD" -C \
   -Q "SELECT name FROM sys.databases WHERE name = 'AiTradingRace';"

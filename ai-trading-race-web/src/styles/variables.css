@@ -148,20 +148,6 @@
   }
 }
 
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes shimmer {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
 @keyframes slideInLeft {
   from {
     opacity: 0;
@@ -172,10 +158,3 @@
     transform: translateX(0);
   }
 }
-
-/* ======================== UTILITY CLASSES ======================== */
-
-.animate-fade-in { animation: fadeIn var(--transition-slow); }
-.animate-fade-in-up { animation: fadeInUp var(--transition-slow); }
-.animate-pulse { animation: pulse 2s ease-in-out infinite; }
-.animate-spin { animation: spin 1s linear infinite; }

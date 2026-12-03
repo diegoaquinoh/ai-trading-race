@@ -25,45 +25,20 @@ export function Header({ onToggleSidebar, sidebarOpen }: HeaderProps) {
                         </span>
                     </button>
                 )}
-                <Link to="/" className="header-logo">
-                    <span className="logo-icon"><i className="fas fa-flag-checkered"></i></span>
-                    <span className="logo-text">AI Trading Race</span>
+                <Link to="/fi" className="header-logo">
+                    <span className="logo-icon"><i className="fas fa-university"></i></span>
+                    <span className="logo-text">Fixed Income Research Lab</span>
                 </Link>
             </div>
 
             <nav className="header-nav">
-                <Link 
-                    to="/" 
-                    className={`nav-link ${location.pathname === '/' ? 'active' : ''}`}
-                >
-                    Dashboard
-                </Link>
-                <Link
-                    to="/agents"
-                    className={`nav-link ${location.pathname.startsWith('/agents') ? 'active' : ''}`}
-                >
-                    Agents
-                </Link>
                 <Link
                     to="/fi"
                     className={`nav-link ${location.pathname === '/fi' || location.pathname.startsWith('/fi/') ? 'active' : ''}`}
                 >
                     Fixed Income
                 </Link>
-                <Link
-                    to="/about"
-                    className={`nav-link ${location.pathname === '/about' ? 'active' : ''}`}
-                >
-                    About
-                </Link>
             </nav>
-
-            <div className="header-right">
-                <div className="header-status">
-                    <span className="status-dot"></span>
-                    <span className="status-text">Live</span>
-                </div>
-            </div>
         </header>
     );
 }

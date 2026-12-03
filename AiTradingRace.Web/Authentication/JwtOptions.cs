@@ -19,10 +19,4 @@ public class JwtOptions
     /// Set via user-secrets or environment variable.
     /// </summary>
     public string SecretKey { get; set; } = string.Empty;
-    
-    /// <summary>Access token expiration in minutes.</summary>
-    public int AccessTokenExpirationMinutes { get; set; } = 60;
-    
-    /// <summary>Refresh token expiration in days.</summary>
-    public int RefreshTokenExpirationDays { get; set; } = 7;
 }

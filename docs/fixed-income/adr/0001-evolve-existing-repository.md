@@ -1,6 +1,6 @@
 # ADR 0001 — Evolve the existing repository
 
-- **Status:** Accepted
+- **Status:** Accepted; coexistence with the crypto race superseded by [ADR 0009](0009-remove-legacy-crypto-race.md)
 - **Date:** 2026-11-05
 - **Spec:** §1.1 (application foundation), §4 (migration boundaries)
 

@@ -32,7 +32,7 @@ import type {
     Valuation,
 } from './types';
 
-// Reuses the base URL configured for the legacy API client (VITE_API_URL).
+// Reuses the base URL configured for the shared API client (VITE_API_URL).
 // A separate instance keeps the optional bearer token scoped to /api/v1 calls.
 export const fiClient = axios.create({
     baseURL: apiClient.defaults.baseURL,

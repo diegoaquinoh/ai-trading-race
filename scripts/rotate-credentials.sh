@@ -114,11 +114,11 @@ echo -e "${GREEN}Pre-flight checks passed${NC}"
 echo ""
 
 # -------------------------------------------------------------------
-# Task 5.1: Generate New Secrets
+# Generate New Secrets
 # -------------------------------------------------------------------
 
 echo "============================================="
-echo -e "${CYAN}Task 5.1: Generate New Secrets${NC}"
+echo -e "${CYAN}Generate New Secrets${NC}"
 echo "============================================="
 echo ""
 
@@ -166,7 +166,7 @@ if [ "$MODE" = "--generate-only" ]; then
     echo ""
     echo "--- ASP.NET Web API / Azure App Service ---"
     echo "  Authentication__Jwt__SecretKey = $JWT_SECRET"
-    echo "  CustomMlAgent__ApiKey          = $ML_API_KEY"
+    echo "  ResearchEngine__ApiKey         = $ML_API_KEY"
     echo "  ConnectionStrings__TradingDb   = $DB_CONNECTION_STRING"
     echo ""
     echo "--- Azure Functions ---"
@@ -200,7 +200,7 @@ fi
 
 if [ "$MODE" = "--azure" ]; then
     echo "============================================="
-    echo -e "${CYAN}Task 5.2: Update Azure Resources${NC}"
+    echo -e "${CYAN}Update Azure Resources${NC}"
     echo "============================================="
     echo ""
 
@@ -222,7 +222,7 @@ if [ "$MODE" = "--azure" ]; then
     ERRORS=0
 
     # ---------------------------------------------------------------
-    # 5.2.1: Update SQL Server admin password
+    # Update SQL Server admin password
     # ---------------------------------------------------------------
     echo -e "${CYAN}[1/4] Updating SQL Server admin password...${NC}"
 
@@ -240,7 +240,7 @@ if [ "$MODE" = "--azure" ]; then
     echo ""
 
     # ---------------------------------------------------------------
-    # 5.2.2: Update Web App (ASP.NET API) settings
+    # Update Web App (ASP.NET API) settings
     # ---------------------------------------------------------------
     echo -e "${CYAN}[2/4] Updating Web App settings...${NC}"
 
@@ -250,7 +250,7 @@ if [ "$MODE" = "--azure" ]; then
             --resource-group "$RESOURCE_GROUP" \
             --settings \
                 "Authentication__Jwt__SecretKey=$JWT_SECRET" \
-                "CustomMlAgent__ApiKey=$ML_API_KEY" \
+                "ResearchEngine__ApiKey=$ML_API_KEY" \
                 "ConnectionStrings__TradingDb=$DB_CONNECTION_STRING" \
                 "ASPNETCORE_ENVIRONMENT=Production" \
             > /dev/null 2>&1 && \
@@ -263,7 +263,7 @@ if [ "$MODE" = "--azure" ]; then
     echo ""
 
     # ---------------------------------------------------------------
-    # 5.2.3: Update Function App settings
+    # Update Function App settings
     # ---------------------------------------------------------------
     echo -e "${CYAN}[3/4] Updating Function App settings...${NC}"
 
@@ -283,7 +283,7 @@ if [ "$MODE" = "--azure" ]; then
     echo ""
 
     # ---------------------------------------------------------------
-    # 5.2.4: Update ML Container App secrets and env vars
+    # Update ML Container App secrets and env vars
     # ---------------------------------------------------------------
     echo -e "${CYAN}[4/4] Updating ML Container App secrets...${NC}"
 
@@ -334,7 +334,7 @@ if [ "$MODE" = "--azure" ]; then
     echo "     gh secret set JWT_SECRET_KEY --body '$JWT_SECRET'"
     echo "     gh secret set ML_SERVICE_API_KEY --body '$ML_API_KEY'"
     echo "     gh secret set SA_PASSWORD --body '$DB_PASSWORD'"
-    echo "  3. Test all endpoints (see SECURITY_IMPLEMENTATION.md section 5)"
+    echo "  3. Test the endpoints listed by: $0 --verify"
     echo ""
     exit 0
 fi
@@ -345,7 +345,7 @@ fi
 
 if [ "$MODE" = "--local" ]; then
     echo "============================================="
-    echo -e "${CYAN}Task 5.2: Update Local Development Secrets${NC}"
+    echo -e "${CYAN}Update Local Development Secrets${NC}"
     echo "============================================="
     echo ""
 
@@ -367,8 +367,8 @@ if [ "$MODE" = "--local" ]; then
             echo -e "  ${GREEN}Authentication:Jwt:SecretKey${NC}" || \
             echo -e "  ${RED}Failed to set JWT secret${NC}"
 
-        dotnet user-secrets set "CustomMlAgent:ApiKey" "$ML_API_KEY" --project "$WEB_PROJECT" > /dev/null 2>&1 && \
-            echo -e "  ${GREEN}CustomMlAgent:ApiKey${NC}" || \
+        dotnet user-secrets set "ResearchEngine:ApiKey" "$ML_API_KEY" --project "$WEB_PROJECT" > /dev/null 2>&1 && \
+            echo -e "  ${GREEN}ResearchEngine:ApiKey${NC}" || \
             echo -e "  ${RED}Failed to set ML API key${NC}"
 
         dotnet user-secrets set "ConnectionStrings:TradingDb" "$LOCAL_CONNECTION_STRING" --project "$WEB_PROJECT" > /dev/null 2>&1 && \
@@ -510,9 +510,9 @@ if [ "$MODE" = "--verify" ]; then
         fi
 
         # Test auth is enforced
-        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${WEB_URL}/api/agents/00000000-0000-0000-0000-000000000000/run" 2>/dev/null || echo "000")
+        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${WEB_URL}/api/v1/experiments" 2>/dev/null || echo "000")
         if [ "$AUTH_STATUS" = "401" ]; then
-            echo -e "  ${GREEN}Auth enforcement working (POST /run returns 401)${NC}"
+            echo -e "  ${GREEN}Auth enforcement working (POST /api/v1/experiments returns 401)${NC}"
         else
             echo -e "  ${YELLOW}Auth check returned HTTP $AUTH_STATUS (expected 401)${NC}"
         fi
@@ -542,7 +542,7 @@ if [ "$MODE" = "--verify" ]; then
         fi
 
         # Test function auth is enforced
-        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${FUNC_URL}/api/agents/run" 2>/dev/null || echo "000")
+        AUTH_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -X POST "https://${FUNC_URL}/api/fi/runs/verify/start" 2>/dev/null || echo "000")
         if [ "$AUTH_STATUS" = "401" ]; then
             echo -e "  ${GREEN}Function key enforcement working (returns 401 without key)${NC}"
         else
@@ -633,7 +633,7 @@ if [ "$MODE" = "--verify" ]; then
 
     echo ""
     echo "Manual checks still recommended:"
-    echo "  - Test CORS: curl -H 'Origin: https://evil.com' -I https://<api>/api/leaderboard"
+    echo "  - Test CORS: curl -H 'Origin: https://evil.com' -I https://<api>/api/v1/experiments"
     echo "  - Test rate limiting: Send 150 requests in rapid succession"
     echo "  - Run: npm audit (in frontend directory)"
     echo ""

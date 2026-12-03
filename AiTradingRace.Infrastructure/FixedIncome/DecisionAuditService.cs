@@ -14,8 +14,8 @@ namespace AiTradingRace.Infrastructure.FixedIncome;
 /// <summary>
 /// Persists the audit trail of every logical strategy decision (spec 14.7, 15.2):
 /// outcome, proposal, research note, validation, attempts, tool traces, usage and
-/// policy evaluation. Independent of the legacy knowledge graph and regime detector:
-/// HOLD, abstention, failure, budget exhaustion and stale skips are all recorded.
+/// policy evaluation. HOLD, abstention, failure, budget exhaustion and stale skips are
+/// all recorded.
 /// </summary>
 public sealed class DecisionAuditService : IDecisionAuditService
 {

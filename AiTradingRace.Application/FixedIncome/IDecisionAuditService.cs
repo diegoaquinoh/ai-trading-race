@@ -4,8 +4,7 @@ namespace AiTradingRace.Application.FixedIncome;
 
 /// <summary>
 /// Persists every strategy outcome with attempts, tool traces, usage and policy
-/// evaluation (spec 14.7, 15.2). No dependency on the legacy knowledge graph or
-/// regime detector.
+/// evaluation (spec 14.7, 15.2).
 /// </summary>
 public interface IDecisionAuditService
 {

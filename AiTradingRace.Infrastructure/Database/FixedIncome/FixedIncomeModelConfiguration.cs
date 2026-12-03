@@ -6,7 +6,7 @@ namespace AiTradingRace.Infrastructure.Database.FixedIncome;
 
 /// <summary>
 /// EF Core mapping for the application-owned fixed income tables (spec 14.7).
-/// Every table lives in SQL schema <c>fi</c>; legacy crypto tables are untouched.
+/// Every table lives in SQL schema <c>fi</c>.
 /// Unique constraints enforce one financial effect per economic event.
 /// </summary>
 public static class FixedIncomeModelConfiguration

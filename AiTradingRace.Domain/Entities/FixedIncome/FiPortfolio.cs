@@ -1,8 +1,7 @@
 namespace AiTradingRace.Domain.Entities.FixedIncome;
 
 /// <summary>
-/// Authoritative fixed income portfolio header. Distinct from the legacy crypto
-/// <see cref="AiTradingRace.Domain.Entities.Portfolio"/>; never reinterprets BTC/ETH units.
+/// Authoritative fixed income portfolio header.
 /// The state itself lives in <see cref="PortfolioStateVersion"/>.
 /// </summary>
 public class FiPortfolio

@@ -1,7 +1,6 @@
 using AiTradingRace.Infrastructure.Database;
 using Microsoft.Azure.Functions.Worker;
 using Microsoft.Azure.Functions.Worker.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using System.Net;
 using System.Text.Json;
@@ -37,9 +36,7 @@ public sealed class HealthCheckFunction
         {
             Status = "Healthy",
             Timestamp = DateTime.UtcNow,
-            Database = await CheckDatabaseAsync(cancellationToken),
-            ActiveAgentCount = await GetActiveAgentCountAsync(cancellationToken),
-            LatestCandleTime = await GetLatestCandleTimeAsync(cancellationToken)
+            Database = await CheckDatabaseAsync(cancellationToken)
         };
 
         var isHealthy = healthStatus.Database == "Connected";
@@ -71,31 +68,6 @@ public sealed class HealthCheckFunction
         }
     }
 
-    private async Task<int> GetActiveAgentCountAsync(CancellationToken ct)
-    {
-        try
-        {
-            return await _dbContext.Agents.CountAsync(a => a.IsActive, ct);
-        }
-        catch
-        {
-            return -1;
-        }
-    }
-
-    private async Task<DateTimeOffset?> GetLatestCandleTimeAsync(CancellationToken ct)
-    {
-        try
-        {
-            return await _dbContext.MarketCandles
-                .MaxAsync(c => (DateTimeOffset?)c.TimestampUtc, ct);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -107,7 +79,5 @@ public sealed class HealthCheckFunction
         public string Status { get; set; } = string.Empty;
         public DateTime Timestamp { get; set; }
         public string Database { get; set; } = string.Empty;
-        public int ActiveAgentCount { get; set; }
-        public DateTimeOffset? LatestCandleTime { get; set; }
     }
 }

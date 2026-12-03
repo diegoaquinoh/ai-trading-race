@@ -1,4 +1,3 @@
-using AiTradingRace.Application.DependencyInjection;
 using AiTradingRace.Infrastructure.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,11 +15,7 @@ var host = new HostBuilder()
     {
         var configuration = context.Configuration;
 
-        // Register application layer services
-        services.AddApplicationServices();
-
-        // Register infrastructure services with real AI model routing
-        // Each agent's ModelProvider determines which client is used
+        // Database and fixed income services
         services.AddInfrastructureServices(configuration);
 
         // Configure logging

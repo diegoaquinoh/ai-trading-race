@@ -3,7 +3,7 @@ namespace AiTradingRace.Domain.Entities.FixedIncome;
 /// <summary>
 /// Audit record of one logical strategy decision (spec 14.5, 15.2). Persisted for
 /// every outcome including HOLD, abstention, failure, budget exhaustion and stale
-/// skips. Has no dependency on the legacy knowledge graph or regime detector.
+/// skips.
 /// Logical identity: (RunId, CycleId, StrategyId, Repetition).
 /// </summary>
 public class Decision
