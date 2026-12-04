@@ -14,9 +14,9 @@ artifact says so. Stochastic repetitions do not apply to it (spec 16.2).
 :func:`build_demo` writes ``fixtures/demo/<experiment-id>/``:
 
 * ``definition.json`` - registered experiment definition (spec 16.1), hashed;
-* ``responses/`` - recorded reference-model responses (recorded-responses-v1);
+* ``responses/`` - recorded reference-model responses (recorded-responses-v2);
 * ``capture/`` - config + finalized manifest of the capture run
-  (``fresh_inference`` of the reference model through a recording provider);
+  (``fresh_inference`` of the reference model through a recording model wrapper);
 * ``run/`` - the canonical **recorded-response replay** run
   (``recorded_replay`` / ``replay_source=recorded_responses``): config,
   finalized manifest, ``outcomes.jsonl`` (StrategyResults), ``checkpoint.json``
@@ -52,6 +52,9 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
+
+from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.models.wrapper import WrapperModel
 
 from research_engine.contracts.common import CASH_SECURITY_ID, content_hash, sha256_bytes
 from research_engine.contracts.decisions import (
@@ -220,26 +223,49 @@ class ProvidersDisabled(AssertionError):
     """A model provider or network client was contacted during a verified replay."""
 
 
-@contextlib.contextmanager
-def providers_disabled():
-    """Make every live provider (reference, Anthropic, OpenAI-compatible, raw HTTP) fail."""
+def _live_model_classes() -> list[type]:
+    """Model classes that answer requests (reference model, hosted Pydantic AI models)."""
+    from research_engine.agents.reference import ReferenceModel
+
+    classes: list[type] = [ReferenceModel]
+    try:
+        from pydantic_ai.models.anthropic import AnthropicModel
+
+        classes.append(AnthropicModel)
+    except ImportError:  # SDK not installed: no such model can be built or contacted
+        pass
+    try:
+        from pydantic_ai.models.openai import OpenAIChatModel
+
+        classes.append(OpenAIChatModel)
+    except ImportError:
+        pass
+    return classes
+
+
+def _http_client_classes() -> list[type]:
+    """HTTP clients a provider could be reached through (the SDKs use ``httpx2``)."""
     import httpx
 
-    from research_engine.agents.providers import (
-        AnthropicProvider,
-        OpenAICompatibleProvider,
-        ReferenceHeuristicProvider,
-    )
+    classes: list[type] = [httpx.Client, httpx.AsyncClient]
+    try:
+        import httpx2
+
+        classes += [httpx2.Client, httpx2.AsyncClient]
+    except ImportError:
+        pass
+    return classes
+
+
+@contextlib.contextmanager
+def providers_disabled():
+    """Make every live model (reference, Anthropic, OpenAI-compatible) and raw HTTP fail."""
 
     def refuse(*_args, **_kwargs):
         raise ProvidersDisabled("a model provider was contacted during recorded replay")
 
-    targets = [
-        (ReferenceHeuristicProvider, "generate"),
-        (AnthropicProvider, "generate"),
-        (OpenAICompatibleProvider, "generate"),
-        (httpx.Client, "send"),
-        (httpx.AsyncClient, "send"),
+    targets = [(cls, "request") for cls in _live_model_classes()] + [
+        (cls, "send") for cls in _http_client_classes()
     ]
     saved = [(cls, name, cls.__dict__.get(name)) for cls, name in targets]
     try:
@@ -259,29 +285,37 @@ def _session_of(decision_id: str) -> str:
     return decision_id.split(":")[-2]
 
 
-class FaultInjectingProvider:
-    """Raises a declared non-transient provider failure for one decision/role."""
+class FaultInjectingModel(WrapperModel):
+    """Raises a declared non-transient provider failure for one decision/role.
 
-    def __init__(self, inner, faults: list[dict]):
-        self.inner = inner
+    It sits inside the budget layer (each injected failure is a recorded attempt)
+    and outside the recording layer (injected failures are never recorded and
+    fire again, identically, on recorded replay).
+    """
+
+    def __init__(self, wrapped, faults: list[dict]):
+        super().__init__(wrapped)
         self.faults = [f for f in faults if f["kind"] == "provider_outage"]
-        for name in ("provider", "model", "deterministic", "priced"):
-            setattr(self, name, getattr(inner, name))
-        self.replay = getattr(inner, "replay", False)
-        self.capturing = getattr(inner, "capturing", False)
 
-    def generate(self, request):
-        from research_engine.agents.providers import ProviderError
+    async def request(self, messages, model_settings, model_request_parameters):
+        from research_engine.agents.models import current_request
 
-        meta = request.metadata
-        for fault in self.faults:
+        meta = current_request()
+        for fault in self.faults if meta is not None else []:
             if (
                 meta.decision_id.split(":")[2] == fault["strategyId"]
                 and _session_of(meta.decision_id) == fault["session"]
                 and meta.role == fault.get("role", meta.role)
             ):
-                raise ProviderError(f"injected provider outage ({fault['faultId']})")
-        return self.inner.generate(request)
+                raise ModelAPIError(
+                    self.model_name, f"injected provider outage ({fault['faultId']})"
+                )
+        return await self.wrapped.request(messages, model_settings, model_request_parameters)
+
+
+def fault_injecting_model(model, faults: list[dict]):
+    """``model`` (an ``AgentModel``) behind a :class:`FaultInjectingModel` layer."""
+    return model.wrapped(lambda base: FaultInjectingModel(base, faults))
 
 
 class FaultInjectingEvidence:
@@ -378,7 +412,7 @@ class PolicyBreachStrategy:
 
 def demo_definition(index_build_id: str) -> dict:
     """Registered experiment definition (spec 16.1). Content-hashed in ``definitionHash``."""
-    from research_engine.agents.providers.reference import DISCLOSURE, REFERENCE_MODEL_ID
+    from research_engine.agents.reference import DISCLOSURE, REFERENCE_MODEL_ID
 
     budget = DecisionBudget()
     definition = {
@@ -435,7 +469,7 @@ def demo_definition(index_build_id: str) -> dict:
             "(identical output for identical input); hosted models need >= 3 repetitions",
         },
         "responseModes": {
-            "capture": "fresh_inference of reference-heuristic-v1 through a recording provider",
+            "capture": "fresh_inference of reference-heuristic-v1 through a recording model",
             "canonical": "recorded_replay with replay_source=recorded_responses",
             "verification": "recorded_replay with replay_source=recorded_responses and every "
             "provider disabled; plus recorded_replay with replay_source=stored_results",
@@ -510,7 +544,7 @@ def _ports(start: date, end: date):
     return default_ports(start, end)
 
 
-def _strategies(provider, evidence, faults: Optional[list[dict]] = None) -> dict:
+def _strategies(model, evidence, faults: Optional[list[dict]] = None) -> dict:
     from research_engine.agents import create_llm_strategy
     from research_engine.agents.recording import FIXTURE_RESULT_KEY
 
@@ -518,14 +552,14 @@ def _strategies(provider, evidence, faults: Optional[list[dict]] = None) -> dict
     out: dict[str, Any] = {sid: create_strategy(sid) for sid in BASELINE_IDS}
     for sid in AI_IDS:
         own = [f for f in faults if f["strategyId"] == sid]
-        sid_provider = FaultInjectingProvider(provider, own) if own else provider
+        sid_model = fault_injecting_model(model, own) if own else model
         sid_evidence = evidence
         if sid != "llm_market" and own:
             sid_evidence = FaultInjectingEvidence(evidence, own)
         strategy: Any = create_llm_strategy(
             sid,
             {},
-            provider=sid_provider,
+            model=sid_model,
             evidence=sid_evidence if sid != "llm_market" else None,
             signing_key=FIXTURE_RESULT_KEY,
         )
@@ -1327,22 +1361,16 @@ def _capture_and_replay(
     work: Path,
     faults: Optional[list[dict]] = None,
 ) -> tuple[RunArtifacts, RunArtifacts, list[str]]:
-    from research_engine.agents.providers import (
-        RecordedResponseProvider,
-        RecordingProvider,
-        ReferenceHeuristicProvider,
-    )
-    from research_engine.agents.providers.reference import DISCLOSURE
+    from research_engine.agents.recorded import recording_model, replay_model
     from research_engine.agents.recording import compare_capture_and_replay
+    from research_engine.agents.reference import DISCLOSURE, reference_model
 
-    recorder = RecordingProvider(
-        ReferenceHeuristicProvider(), target / "responses", disclosure=DISCLOSURE
-    )
+    recorder = recording_model(reference_model(), target / "responses", disclosure=DISCLOSURE)
     strategies = _strategies(recorder, evidence, faults)
     splits = {"role": "demonstration", "heldOut": None}
     config = _config(experiment_id, start, end, strategies, splits=splits)
     capture = _run(config, strategies, ports, work / "capture")
-    replayer = RecordedResponseProvider(target / "responses")
+    replayer = replay_model(target / "responses")
     replay = _run(
         _replay_config(config), _strategies(replayer, evidence, faults), ports, work / "run"
     )
@@ -1394,14 +1422,14 @@ def _comparable_report(report: dict) -> dict:
 
 
 def _sensitivity(evidence, ports, work: Path, target: Path, log) -> list[dict]:
-    from research_engine.agents.providers import ReferenceHeuristicProvider
+    from research_engine.agents.reference import reference_model
     from research_engine.simulation.fills import cost_profiles
 
     rows = []
     for profile in cost_profiles(ExecutionModel()):
         label = f"half-spread-{profile.half_spread_per_100}"
         log(f"sensitivity run {label} (fresh inference, reference model)")
-        strategies = _strategies(ReferenceHeuristicProvider(), evidence)
+        strategies = _strategies(reference_model(), evidence)
         config = _config(
             f"{DEMO_EXPERIMENT_ID}-cost",
             DEMO_START,
@@ -1721,7 +1749,7 @@ def _verify_run(
     report_label: str = "canonical recorded-response replay",
     data_gaps: bool = True,
 ) -> Optional[RunArtifacts]:
-    from research_engine.agents.providers import RecordedResponseProvider
+    from research_engine.agents.recorded import replay_model
 
     config = ReplayConfig.model_validate_json((bundle_dir / "run" / "config.json").read_text())
     verification.check(
@@ -1734,7 +1762,7 @@ def _verify_run(
         (bundle_dir / "run" / "manifest.json").read_text()
     )
     verification.check(f"{label}:manifest_hash", verify_manifest(expected_manifest))
-    strategies = _strategies(RecordedResponseProvider(bundle_dir / "responses"), evidence, faults)
+    strategies = _strategies(replay_model(bundle_dir / "responses"), evidence, faults)
     drift = [
         s.strategy_id for s in config.strategies if strategies[s.strategy_id].config != s.config
     ]
@@ -1855,7 +1883,7 @@ def verify_demo(
             with providers_disabled():
                 result = _run(
                     stored,
-                    _strategies(_NoProvider(), evidence),
+                    _strategies(_no_model(), evidence),
                     ports,
                     work / "stored",
                     recorded_outcomes=recorded,
@@ -1900,14 +1928,21 @@ def verify_demo(
     return verification
 
 
-class _NoProvider:
-    """Placeholder provider for result-level replay: strategies are never called."""
+def _no_model():
+    """Placeholder model for result-level replay: strategies are never called."""
+    from pydantic_ai.models.function import FunctionModel
 
-    provider = "reference"
-    model = "reference-heuristic-v1"
-    deterministic = True
-    priced = False
-    replay = True
+    from research_engine.agents.models import AgentModel
+    from research_engine.agents.reference import REFERENCE_MODEL_ID
 
-    def generate(self, request):  # pragma: no cover - must never run
+    def refuse(_messages, _info):  # pragma: no cover - must never run
         raise ProvidersDisabled("stored-results replay must not call a provider")
+
+    return AgentModel(
+        FunctionModel(refuse, model_name=REFERENCE_MODEL_ID),
+        "reference",
+        REFERENCE_MODEL_ID,
+        deterministic=True,
+        priced=False,
+        replay=True,
+    )

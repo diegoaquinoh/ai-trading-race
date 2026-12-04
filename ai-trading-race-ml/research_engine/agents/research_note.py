@@ -41,9 +41,10 @@ from research_engine.contracts.portfolio import ExecutionModel, PortfolioState, 
 from research_engine.simulation.clock import make_id
 
 from .budget import REFERENCE_ZERO_COST, BudgetLedger, PriceSchedule
+from .models import AgentModel
 from .ports import EvidencePort
 from .prompts import PROMPT_VERSION
-from .providers import ModelProvider, ReferenceHeuristicProvider
+from .reference import reference_model
 from .result import completion_time, result_signing_key
 from .tool_schemas import PROPOSAL_TOOLS, TOOL_ARGS, TOOL_SCHEMA_VERSION
 from .tools import DecisionToolbox, ToolBinding
@@ -99,7 +100,7 @@ def research_note(
     as_of: datetime,
     *,
     evidence: EvidencePort,
-    provider: Optional[ModelProvider] = None,
+    model: Optional[AgentModel] = None,
     mode: RetrievalMode = RetrievalMode.GRAPH_RAG,
     pricing=None,
     market=None,
@@ -112,8 +113,8 @@ def research_note(
 ) -> ResearchNoteResult:
     if mode == RetrievalMode.NONE:
         raise ValueError("research notes need an evidence retrieval mode")
-    provider = provider or ReferenceHeuristicProvider()
-    if price_schedule is None and provider.provider == "reference":
+    model = model or reference_model()
+    if price_schedule is None and model.provider == "reference":
         price_schedule = REFERENCE_ZERO_COST
     budget = budget or DecisionBudget()
     risk_policy = risk_policy or RiskPolicy()
@@ -135,7 +136,7 @@ def research_note(
         max_tool_turns=1,
         timing=timing,
     )
-    session = DecisionSession(settings, provider, toolbox, ledger, evidence=evidence)
+    session = DecisionSession(settings, model, toolbox, ledger, evidence=evidence)
     run = run_research_note(session, question)
     traces = toolbox.traces()
     duration = run.latency_ms + sum(t.duration_ms for t in traces)
@@ -152,8 +153,8 @@ def research_note(
         tool_traces=traces,
         usage=ledger.usage(duration_ms=duration),
         versions=VersionInfo(
-            provider=provider.provider,
-            model=provider.model,
+            provider=model.provider,
+            model=model.model,
             prompt_version=PROMPT_VERSION,
             tool_schema_version=TOOL_SCHEMA_VERSION,
             engine_version=ENGINE_VERSION,

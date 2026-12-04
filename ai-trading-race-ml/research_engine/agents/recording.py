@@ -1,12 +1,13 @@
-"""Recorded demo responses: capture with the reference model, replay without providers.
+"""Recorded demo responses: capture with the reference model, replay without provider access.
 
 * :func:`record_experiment` runs ``llm_market``/``llm_rag``/``llm_graph``/``llm_team``
   over a replay window in two modes (spec 6.5 keeps them separate):
 
-  1. **capture** - ``fresh_inference`` with :class:`ReferenceHeuristicProvider`
-     wrapped in :class:`RecordingProvider`;
+  1. **capture** - ``fresh_inference`` with the reference model
+     (:func:`~.reference.reference_model`) behind a recording ``WrapperModel``
+     (:func:`~.recorded.recording_model`);
   2. **recorded-response replay** - ``recorded_replay`` with
-     ``replay_source="recorded_responses"`` on :class:`RecordedResponseProvider`
+     ``replay_source="recorded_responses"`` on :func:`~.recorded.replay_model`
      (no provider access). This run is the canonical recorded run.
 
   The two runs must agree on every decision (outcome, proposal, note,
@@ -14,7 +15,7 @@
   DecisionRequest carries the response mode (:data:`REQUEST_BOUND_FIELDS`).
   Under ``fixtures/recorded/<experiment>/`` it writes:
 
-  - ``responses/`` - ``manifest.json`` + ``responses.jsonl`` (recorded-responses-v1);
+  - ``responses/`` - ``manifest.json`` + ``responses.jsonl`` (recorded-responses-v2);
   - ``run/`` - ``config.json``, ``outcomes.jsonl`` (StrategyResults) and
     ``manifest.json`` of the recorded-response replay run;
   - ``capture/`` - ``config.json`` and ``manifest.json`` of the capture run;
@@ -22,7 +23,7 @@
     versions, ``decisionId -> resultHash`` and the capture/replay equivalence.
 
 * :func:`replay_experiment` re-runs ``run/config.json`` with
-  :class:`RecordedResponseProvider` (any missing recording fails explicitly)
+  :func:`~.recorded.replay_model` (any missing recording fails explicitly)
   and checks that every StrategyResult is identical.
 * :func:`load_recorded_outcomes` returns the recorded StrategyResults for
   result-level replay (``ReplayRunner(..., recorded_outcomes=...)`` with the
@@ -50,9 +51,8 @@ from research_engine.contracts.decisions import StrategyResult
 
 from .ports import EvidencePort
 from .prompts import PROMPT_VERSION
-from .providers import RecordedResponseProvider, RecordingProvider, ReferenceHeuristicProvider
-from .providers.recorded import RECORDING_FORMAT
-from .providers.reference import DISCLOSURE
+from .recorded import RECORDING_FORMAT, recording_model, recording_store, replay_model
+from .reference import DISCLOSURE, reference_model
 from .strategies import LLM_STRATEGY_IDS, build_llm_strategies
 from .tool_schemas import TOOL_SCHEMA_VERSION
 
@@ -166,12 +166,12 @@ def record_experiment(
             raise FileExistsError(f"{exp_dir} already exists; pass overwrite=True")
         shutil.rmtree(exp_dir)
     exp_dir.mkdir(parents=True)
-    provider = RecordingProvider(
-        ReferenceHeuristicProvider(), exp_dir / "responses", disclosure=DISCLOSURE
-    )
+    model = recording_model(reference_model(), exp_dir / "responses", disclosure=DISCLOSURE)
+    store = recording_store(model)
+    assert store is not None  # a recording model always writes to a store
     ids = sorted(strategy_ids)
     strategies = build_llm_strategies(
-        ids, provider=provider, evidence=evidence, signing_key=FIXTURE_RESULT_KEY
+        ids, model=model, evidence=evidence, signing_key=FIXTURE_RESULT_KEY
     )
     config = ReplayConfig(
         experiment_id=experiment_id,
@@ -191,7 +191,7 @@ def record_experiment(
             shutil.copy2(Path(tmp) / "capture" / name, exp_dir / "capture" / name)
         replay_strategies = build_llm_strategies(
             ids,
-            provider=RecordedResponseProvider(exp_dir / "responses"),
+            model=replay_model(exp_dir / "responses"),
             evidence=evidence,
             signing_key=FIXTURE_RESULT_KEY,
         )
@@ -208,8 +208,8 @@ def record_experiment(
         "experimentId": experiment_id,
         "window": {"start": start.isoformat(), "end": end.isoformat()},
         "strategies": ids,
-        "provider": provider.provider,
-        "model": provider.model,
+        "provider": model.provider,
+        "model": model.model,
         "disclosure": DISCLOSURE,
         "responseFormat": RECORDING_FORMAT,
         "promptVersion": PROMPT_VERSION,
@@ -225,12 +225,12 @@ def record_experiment(
         "status": result.status,
         "failures": result.failures,
         "outcomes": outcomes,
-        "recordedResponses": len(provider.store),
+        "recordedResponses": len(store),
     }
     (exp_dir / "experiment.json").write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n")
     failures = list(result.failures) + [f"capture_replay:{m}" for m in equivalence]
     status = result.status if not equivalence else "capture_replay_mismatch"
-    return RecordingSummary(exp_dir, status, outcomes, len(provider.store), failures)
+    return RecordingSummary(exp_dir, status, outcomes, len(store), failures)
 
 
 def replay_experiment(
@@ -240,13 +240,13 @@ def replay_experiment(
     from research_engine.experiments.runner import ReplayConfig
 
     exp_dir = Path(experiment_dir)
-    provider = RecordedResponseProvider(exp_dir / "responses")
+    model = replay_model(exp_dir / "responses")
     config = ReplayConfig.model_validate_json((exp_dir / "run" / "config.json").read_text())
     if config.effective_replay_source != "recorded_responses":
         config = recorded_response_config(config)
     ids = [s.strategy_id for s in config.strategies]
     strategies = build_llm_strategies(
-        ids, provider=provider, evidence=evidence, signing_key=FIXTURE_RESULT_KEY
+        ids, model=model, evidence=evidence, signing_key=FIXTURE_RESULT_KEY
     )
     mismatches = []
     for spec in config.strategies:

@@ -2,18 +2,21 @@
 
 This is **not** a language model and is never presented as one. It is reported
 as provider ``reference`` everywhere. It exists so demos and tests can run the
-full agent workflow (tools, evidence, validation, policy, recording/replay)
-end to end without credentials.
+full agent workflow (native tools, evidence, validation, policy,
+recording/replay) end to end without credentials. It runs behind Pydantic AI's
+``FunctionModel`` (:class:`ReferenceModel`), so it receives exactly what a
+hosted model receives: the instructions, the message history and the function
+and output tool definitions of the request.
 
-It reads only what a hosted model would read - the system prompt and the
-messages - and parses the structured ``<platform_json>`` blocks and the
-delivered ``<untrusted_document>`` texts. Behaviour (lexicon
-``reference-lexicon-v1``):
+It parses the structured ``<platform_json>`` blocks and the delivered
+``<untrusted_document>`` texts of the user prompts, the tool returns of its own
+earlier calls and the validation feedback of retried answers, and replies with
+native tool calls. Behaviour (lexicon ``reference-lexicon-v1``):
 
-* tool turns: single/lead agents request two approved scenarios (and, in graph
-  mode, one graph expansion from delivered seeds); the macro researcher
-  requests one focused retrieval; the critical reviewer requests the opposite
-  and curve-shape scenarios;
+* tool turns: single/lead agents call two approved scenarios (and, in graph
+  mode, one graph expansion from delivered seeds); the macro researcher calls
+  one focused retrieval; the critical reviewer calls the opposite and
+  curve-shape scenarios;
 * stance: sentence-level phrase counts (hawkish / dovish / neutral, with a
   simple negation guard), weighted by document recency; balanced hawkish and
   dovish signals are reported as ``contradictory_evidence``; no signal or no
@@ -31,15 +34,30 @@ text, and documents only contribute phrase counts and exact quotes.
 
 from __future__ import annotations
 
-import json
 import re
+from datetime import timedelta
 from decimal import ROUND_DOWN, Decimal
 from typing import Any, Optional
 
-from ..prompts import parse_blocks, parse_documents
-from .base import ModelRequest, ModelResponse, estimate_tokens
+from pydantic_ai.messages import (
+    BaseToolReturnPart,
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    RetryFeedbackPart,
+    ToolCallPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.usage import RequestUsage
+
+from research_engine.contracts.common import canonical_json
+
+from .models import AgentModel, estimate_tokens, request_text
+from .prompts import parse_blocks, parse_documents
 
 REFERENCE_MODEL_ID = "reference-heuristic-v1"
+REFERENCE_PROVIDER = "reference"
 LEXICON_VERSION = "reference-lexicon-v1"
 DISCLOSURE = (
     "reference-heuristic-v1 is a deterministic rule-based policy model used for offline demos "
@@ -88,48 +106,81 @@ def _dec(value: Any, default: str = "0") -> Decimal:
         return Decimal(default)
 
 
-class _State:
-    """Everything the reference model can read from the conversation."""
+def _texts(part: Any) -> list[str]:
+    """Prompt text carried by one request part (user prompts, retried answers)."""
+    if isinstance(part, UserPromptPart):
+        content = part.content
+        if isinstance(content, str):
+            return [content]
+        return [item for item in content if isinstance(item, str)]
+    if isinstance(part, BaseToolReturnPart) and isinstance(part.content, str):
+        return [part.content]
+    if isinstance(part, RetryFeedbackPart):
+        return [part.model_response()]
+    return []
 
-    def __init__(self, request: ModelRequest):
+
+class _State:
+    """Everything the reference model can read from one request."""
+
+    def __init__(self, messages: list[ModelMessage], info: AgentInfo):
         self.context: dict[str, Any] = {}
-        self.turn: dict[str, Any] = {}
         self.results: list[dict[str, Any]] = []
         self.index: dict[str, dict[str, Any]] = {}
         self.docs: dict[str, str] = {}
         self.reports: list[dict[str, Any]] = []
         self.draft: Optional[dict[str, Any]] = None
         self.feedback: Optional[dict[str, Any]] = None
-        for message in request.messages:
-            if message.role != "user":
+        self.actions = {t.name for t in info.output_tools}
+        self.tools = {t.name for t in info.function_tools}
+        self.turn = sum(1 for m in messages if isinstance(m, ModelResponse))
+        for message in messages:
+            if not isinstance(message, ModelRequest):
                 continue
-            for kind, data in parse_blocks(message.content):
-                if kind == "context" and not self.context:
-                    self.context = data
-                elif kind == "turn":
-                    self.turn = data
-                elif kind == "tool_results":
-                    self.results.extend(data.get("results", []))
-                elif kind == "evidence_index":
-                    for entry in data:
-                        self.index.setdefault(entry["chunkId"], entry)
-                elif kind == "specialist_reports":
-                    self.reports = data.get("reports", [])
-                elif kind == "draft":
-                    self.draft = data
-                elif kind == "validation_feedback":
-                    self.feedback = data
-            self.docs.update(parse_documents(message.content))
+            for part in message.parts:
+                if (
+                    isinstance(part, BaseToolReturnPart)
+                    and isinstance(part.content, dict)
+                    and "status" in part.content
+                ):
+                    self.results.append(
+                        {
+                            "tool": part.tool_name,
+                            "status": part.content.get("status"),
+                            "output": part.content.get("output") or {},
+                        }
+                    )
+                elif isinstance(part, BaseToolReturnPart) and part.outcome != "success":
+                    self.results.append({"tool": part.tool_name, "status": part.outcome})
+                for text in _texts(part):
+                    self._read(text)
+
+    def _read(self, text: str) -> None:
+        for kind, data in parse_blocks(text):
+            if kind == "context" and not self.context:
+                self.context = data
+            elif kind == "evidence_index":
+                for entry in data:
+                    self.index.setdefault(entry["chunkId"], entry)
+            elif kind == "specialist_reports":
+                self.reports = data.get("reports", [])
+            elif kind == "draft":
+                self.draft = data
+            elif kind == "validation_feedback":
+                self.feedback = data
+        self.docs.update(parse_documents(text))
 
     @property
     def role(self) -> str:
-        return self.turn.get("role", "single")
+        return self.context.get("role", "single")
 
     def allowed(self, action: str) -> bool:
-        return action in self.turn.get("allowedActions", [])
+        if action == "call_tools":
+            return bool(self.tools)
+        return action in self.actions
 
     def tool_allowed(self, tool: str) -> bool:
-        return tool in self.turn.get("allowedTools", [])
+        return tool in self.tools
 
     def outputs(self, tool: str) -> list[dict[str, Any]]:
         return [
@@ -146,30 +197,58 @@ class _State:
         return self.context.get("required", {}).get(tool)
 
 
-class ReferenceHeuristicProvider:
-    provider = "reference"
-    model = REFERENCE_MODEL_ID
-    deterministic = True
-    priced = False
-    disclosure = DISCLOSURE
+def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    """One deterministic reply: native tool calls or one answer (output tool) call."""
+    state = _State(messages, info)
+    action = _Policy().respond(state)
+    prefix = f"ref-{state.turn:02d}"
+    if action["action"] == "call_tools":
+        parts = [
+            ToolCallPart(call["tool"], call["arguments"], tool_call_id=f"{prefix}-{n}")
+            for n, call in enumerate(action["calls"])
+        ]
+    else:
+        args = {k: v for k, v in action.items() if k != "action"}
+        parts = [ToolCallPart(action["action"], args, tool_call_id=f"{prefix}-0")]
+    response = ModelResponse(parts=parts, finish_reason="tool_call", duration=timedelta(0))
+    sent = request_text(messages, info.model_request_parameters)
+    reply = canonical_json([{"tool": p.tool_name, "args": p.args} for p in parts])
+    response.usage = RequestUsage(
+        input_tokens=estimate_tokens(sent), output_tokens=estimate_tokens(reply)
+    )
+    return response
 
-    def generate(self, request: ModelRequest) -> ModelResponse:
-        state = _State(request)
-        output = self._respond(state)
-        text = json.dumps(output, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-        return ModelResponse(
-            text=text,
-            input_tokens=estimate_tokens(request.payload_text()),
-            output_tokens=estimate_tokens(text),
-            provider=self.provider,
-            model=self.model,
-            latency_ms=0,
-            stop_reason="end_turn",
-        )
 
+async def _respond_async(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+    return respond(messages, info)
+
+
+class ReferenceModel(FunctionModel):
+    """``reference-heuristic-v1`` as a Pydantic AI model (offline, no network)."""
+
+    def __init__(self) -> None:
+        super().__init__(_respond_async, model_name=REFERENCE_MODEL_ID)
+
+    @property
+    def system(self) -> str:
+        return REFERENCE_PROVIDER
+
+
+def reference_model() -> AgentModel:
+    return AgentModel(
+        ReferenceModel(),
+        REFERENCE_PROVIDER,
+        REFERENCE_MODEL_ID,
+        deterministic=True,
+        priced=False,
+        disclosure=DISCLOSURE,
+    )
+
+
+class _Policy:
     # ------------------------------------------------------------------ dispatch
 
-    def _respond(self, s: _State) -> dict[str, Any]:
+    def respond(self, s: _State) -> dict[str, Any]:
         if s.allowed("delegate"):
             return self._assign(s)
         if s.role == "macro_researcher":
@@ -179,7 +258,7 @@ class ReferenceHeuristicProvider:
         if s.allowed("call_tools") and s.feedback is None:
             calls = self._tool_calls(s)
             if calls:
-                return {"action": "call_tools", "calls": calls, "reason": "reference tool plan"}
+                return {"action": "call_tools", "calls": calls}
         return self._final(s)
 
     def _tool_calls(self, s: _State) -> list[dict[str, Any]]:
@@ -245,7 +324,6 @@ class ReferenceHeuristicProvider:
                         },
                     }
                 ],
-                "reason": "focused retrieval for the assigned comparison",
             }
         analysis = _analyze(s)
         claims, citations = _claims(s, analysis, prefix="mr")
@@ -278,7 +356,6 @@ class ReferenceHeuristicProvider:
                 "calls": [
                     {"tool": "run_scenario", "arguments": {"scenario_id": x}} for x in wanted
                 ],
-                "reason": "test the candidate against opposite and curve-shape moves",
             }
         objections, alternatives, calc_ids = [], [], []
         for scenario in ("parallel_down_25", "steepener_v1", "parallel_up_25"):

@@ -44,7 +44,6 @@ def _output(bundle_id, chunk_id, version_id, calc_id, *, quote=QUOTE, claim=None
     start = HAWKISH_TEXT.find(quote) if quote in HAWKISH_TEXT else 0
     return FinalOut.model_validate(
         {
-            "action": "final",
             "status": "supported",
             "decision": "propose" if weights else "hold",
             "claims": [

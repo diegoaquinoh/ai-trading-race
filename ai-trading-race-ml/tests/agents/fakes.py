@@ -1,16 +1,35 @@
-"""Test doubles for agent tests: fake evidence port and scripted model providers."""
+"""Test doubles for agent tests: fake evidence port and scripted Pydantic AI models."""
 
 from __future__ import annotations
 
-import json
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
+from pydantic_ai.messages import (
+    BaseToolReturnPart,
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+)
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.wrapper import WrapperModel
+from pydantic_ai.usage import RequestUsage
+
+from research_engine.agents import reference
+from research_engine.agents.models import (
+    AgentModel,
+    current_request,
+    estimate_tokens,
+    request_text,
+    response_text,
+    tool_call_args,
+)
 from research_engine.agents.ports import EvidenceUnavailable, GraphUnavailable
-from research_engine.agents.providers.base import ModelRequest, ModelResponse, estimate_tokens
 from research_engine.contracts.common import sha256_text, short_id
 from research_engine.contracts.decisions import RetrievalMode
 from research_engine.contracts.evidence import (
@@ -188,50 +207,143 @@ def hawkish_docs(as_of: datetime) -> list[FakeDoc]:
 
 
 @dataclass
-class ScriptedProvider:
-    """Returns scripted responses; ``script(request, n) -> str | ModelResponse``."""
+class Call:
+    """One model request as a script sees it."""
 
-    script: Callable[[ModelRequest, int], object]
-    provider: str = "scripted"
-    model: str = "scripted-test-v1"
-    deterministic: bool = True
-    priced: bool = False
-    requests: list[ModelRequest] = field(default_factory=list)
+    role: Optional[str]
+    purpose: Optional[str]
+    messages: list[ModelMessage]
+    info: Optional[AgentInfo] = None
 
-    def __post_init__(self):
-        self._lock = threading.Lock()
+    @property
+    def text(self) -> str:
+        params = self.info.model_request_parameters if self.info is not None else None
+        return request_text(self.messages, params)
 
-    def generate(self, request: ModelRequest) -> ModelResponse:
-        with self._lock:
-            self.requests.append(request)
-            n = len(self.requests)
-        out = self.script(request, n)
-        if isinstance(out, ModelResponse):
-            return out
-        text = out if isinstance(out, str) else json.dumps(out)
-        return ModelResponse(
-            text=text,
-            input_tokens=estimate_tokens(request.payload_text()),
-            output_tokens=estimate_tokens(text),
-            provider=self.provider,
-            model=self.model,
-            latency_ms=0,
+    @property
+    def has_tool_returns(self) -> bool:
+        """Whether a platform tool has already answered in this conversation."""
+        return any(
+            isinstance(part, BaseToolReturnPart) and isinstance(part.content, dict)
+            for message in self.messages
+            if isinstance(message, ModelRequest)
+            for part in message.parts
         )
 
 
-class SpyProvider:
-    """Wraps a provider and records every request (for leakage assertions)."""
+def _call(messages: list[ModelMessage], info: Optional[AgentInfo] = None) -> Call:
+    meta = current_request()
+    return Call(meta.role if meta else None, meta.purpose if meta else None, messages, info)
 
-    def __init__(self, inner):
-        self.inner = inner
-        self.provider = inner.provider
-        self.model = inner.model
-        self.deterministic = inner.deterministic
-        self.priced = inner.priced
-        self.requests: list[ModelRequest] = []
-        self._lock = threading.Lock()
 
-    def generate(self, request):
-        with self._lock:
-            self.requests.append(request)
-        return self.inner.generate(request)
+def to_response(out: object, call: Call) -> ModelResponse:
+    """A script reply as a model response.
+
+    ``str`` -> a plain text reply; ``{"action": "call_tools", "calls": [...]}`` ->
+    platform tool calls; ``{"action": name, **args}`` -> one answer tool call;
+    a ``ModelResponse`` is returned unchanged.
+    """
+    if isinstance(out, ModelResponse):
+        return out
+    if isinstance(out, str):
+        parts: list[Any] = [TextPart(out)]
+    elif out.get("action") == "call_tools":
+        parts = [
+            ToolCallPart(c["tool"], c.get("arguments", {}), tool_call_id=f"scripted-{n}")
+            for n, c in enumerate(out["calls"])
+        ]
+    else:
+        args = {k: v for k, v in out.items() if k != "action"}
+        parts = [ToolCallPart(out["action"], args, tool_call_id="scripted-0")]
+    response = ModelResponse(parts=parts)
+    response.usage = RequestUsage(
+        input_tokens=estimate_tokens(call.text),
+        output_tokens=estimate_tokens(response_text(response)),
+    )
+    return response
+
+
+def reference_response(call: Call) -> ModelResponse:
+    """What the reference model answers to this request."""
+    return reference.respond(call.messages, call.info)
+
+
+def reference_action(call: Call) -> dict:
+    """The reference model's reply in the script form accepted by :func:`to_response`."""
+    calls = [p for p in reference_response(call).parts if isinstance(p, ToolCallPart)]
+    if calls[0].tool_name in {t.name for t in call.info.output_tools}:
+        return {"action": calls[0].tool_name, **tool_call_args(calls[0])}
+    return {
+        "action": "call_tools",
+        "calls": [{"tool": c.tool_name, "arguments": tool_call_args(c)} for c in calls],
+    }
+
+
+@dataclass(frozen=True)
+class ScriptedModel(AgentModel):
+    """An :class:`AgentModel` whose requests are recorded in ``requests``."""
+
+    requests: list[Call] = field(default_factory=list, compare=False, repr=False)
+
+
+def scripted(
+    script: Callable[[Call, int], object],
+    *,
+    provider: str = "scripted",
+    model: str = "scripted-test-v1",
+    deterministic: bool = True,
+    priced: bool = False,
+) -> ScriptedModel:
+    """A model that answers ``script(call, n)`` (see :func:`to_response`)."""
+    requests: list[Call] = []
+    lock = threading.Lock()
+
+    def respond(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        call = _call(messages, info)
+        with lock:
+            requests.append(call)
+            n = len(requests)
+        return to_response(script(call, n), call)
+
+    base = FunctionModel(respond, model_name=model)
+    return ScriptedModel(
+        base, provider, model, deterministic=deterministic, priced=priced, requests=requests
+    )
+
+
+def reference_after(n_scripted: int, script: Callable[[Call, int], object]) -> ScriptedModel:
+    """Script the first responses, then defer to the reference model."""
+
+    def respond(call: Call, n: int) -> object:
+        return script(call, n) if n <= n_scripted else reference_response(call)
+
+    return scripted(respond)
+
+
+class _Spy(WrapperModel):
+    def __init__(self, wrapped, requests: list[Call], lock: threading.Lock):
+        super().__init__(wrapped)
+        self.requests = requests
+        self.lock = lock
+
+    async def request(self, messages, model_settings, model_request_parameters):
+        with self.lock:
+            self.requests.append(_call(list(messages)))
+        return await self.wrapped.request(messages, model_settings, model_request_parameters)
+
+
+def spy(model: AgentModel) -> ScriptedModel:
+    """``model`` with every request recorded (for leakage assertions)."""
+    requests: list[Call] = []
+    lock = threading.Lock()
+    return ScriptedModel(
+        _Spy(model.base, requests, lock),
+        model.provider,
+        model.model,
+        deterministic=model.deterministic,
+        priced=model.priced,
+        replay=model.replay,
+        capturing=model.capturing,
+        disclosure=model.disclosure,
+        requests=requests,
+    )

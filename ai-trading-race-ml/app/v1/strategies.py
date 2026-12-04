@@ -5,7 +5,8 @@
   (``research_engine.experiments.strategy.create_strategy``).
 * Agent strategies (``llm_market``, ``llm_rag``, ``llm_graph``, ``llm_team``) are
   built with ``research_engine.agents.create_llm_strategy`` and *injected*
-  dependencies: the configured provider, an evidence port over the engine's
+  dependencies: the configured model source (``research_engine.agents.build_model``:
+  a Pydantic AI model with its provider/model labels), an evidence port over the engine's
   already loaded READY index, the shared calculation store and the shared
   signing key. Registry construction is never used for them in the API because
   it would open (ingest/build) a default evidence index inside a request.
@@ -104,7 +105,7 @@ class StrategyService:
             return create_llm_strategy(
                 strategy_id,
                 None,
-                provider=provider,
+                model=provider,
                 evidence=evidence,
                 calc_store=calc_store,
                 signing_key=signing_key,
@@ -180,7 +181,7 @@ class StrategyService:
             model = getattr(self._provider, "model", model)
         elif self.provider_name == "reference":
             try:
-                from research_engine.agents.providers import REFERENCE_MODEL_ID
+                from research_engine.agents.reference import REFERENCE_MODEL_ID
 
                 model = REFERENCE_MODEL_ID
             except Exception:
@@ -196,7 +197,7 @@ class StrategyService:
         }
 
     def provider(self) -> Any:
-        """Build (once) the configured provider; raises :class:`ProviderUnavailable`."""
+        """Build (once) the configured model source; raises :class:`ProviderUnavailable`."""
         with self._lock:
             if self._provider is not None:
                 return self._provider
@@ -209,7 +210,7 @@ class StrategyService:
             return self._provider
 
     def _build_provider(self) -> Any:
-        from research_engine.agents.providers import build_provider
+        from research_engine.agents.models import build_model
 
         name = self.provider_name
         if name == "recorded" and not self.recorded_dir:
@@ -225,4 +226,4 @@ class StrategyService:
             kwargs["base_url"] = self.base_url
         if name == "openai":
             kwargs["provider_label"] = "openai"
-        return build_provider(name, **kwargs)
+        return build_model(name, **kwargs)
