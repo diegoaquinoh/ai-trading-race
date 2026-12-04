@@ -249,6 +249,7 @@ def load_evidence(engine: Engine, mode: str) -> None:
     """Load (``active``) or bootstrap from fixtures (``fixtures``) the evidence index."""
     from research_engine.evidence.ingest import DB_URL_ENV, EvidenceHome, default_home
     from research_engine.retrieval import load_index, open_default_evidence
+    from research_engine.retrieval.embedding import make_provider
 
     state = engine.evidence
     if mode == "off":
@@ -257,7 +258,9 @@ def load_evidence(engine: Engine, mode: str) -> None:
     try:
         if mode == "fixtures":
             home, index = open_default_evidence(
-                None, include_synthetic=engine.settings.evidence_include_synthetic
+                None,
+                include_synthetic=engine.settings.evidence_include_synthetic,
+                provider=make_provider(engine.settings.evidence_embedding),
             )
             state.attach(home, index)
             return

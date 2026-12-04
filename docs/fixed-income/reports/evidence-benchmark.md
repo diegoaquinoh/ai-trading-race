@@ -13,6 +13,22 @@ evidence home. Results are saved in
 | Modes | `hybrid_rag_v1` (BM25 + exact `hash-embed-v1` vector + RRF on the eligible snapshot) vs `graph_rag_v1` (hybrid + bounded graph expansion, `graph-expand-v1`) |
 | Annotation | expected evidence auto-annotated by recorded rules (document + heading + regex on the version eligible at the cutoff) |
 
+## Semantic embedding trial (2026-12-04)
+
+Same benchmark with the vector channel on `fastembed` / `BAAI/bge-small-en-v1.5`
+([ADR 0010](../adr/0010-semantic-embeddings-fastembed.md)); index `ib-cf5c97c5f3ecdb5241a6`, results in
+`benchmarks/evidence/results/v1-all-fastembed-2026-12-04.json`. The baseline column is the same
+code with `hash-embed-v1`, run on the same day.
+
+| All 60 questions | hash recall@5 | bge recall@5 | hash recall@k | bge recall@k | hash precision@5 | bge precision@5 |
+|---|---|---|---|---|---|---|
+| `hybrid_rag_v1` | 0.558 | **0.648** | 0.707 | **0.735** | 0.185 | **0.229** |
+| `graph_rag_v1` | 0.603 | **0.657** | 0.767 | **0.782** | 0.211 | **0.233** |
+
+By category, the largest gain is on multi-document questions (hybrid recall@k 0.465 → 0.592). The
+one regression is hybrid recall@k on relationship/temporal questions (0.667 → 0.583). Temporal
+violations stay at 0 and citation validity at 1.0. The contamination note below applies to this trial too.
+
 ## Contamination note (read before using held-out numbers)
 
 The evidence workstream recorded in every result file (`trial_note`) that the graph-expansion

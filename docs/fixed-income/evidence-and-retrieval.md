@@ -217,6 +217,11 @@ identifiers, permission scope, budget.
    and phrase overlap, not synonymy. Integer vectors make scores exact and
    machine-independent. A real provider plugs in through `EmbeddingProvider`
    and is recorded in the build (a change creates a new build).
+   Semantic option `fastembed` ([ADR 0010](adr/0010-semantic-embeddings-fastembed.md)):
+   `BAAI/bge-small-en-v1.5`, run locally, with vectors quantised to integers
+   (`round(v * 127)`) so scores stay exact. The recorded model id carries the
+   weights' SHA-256. Choose it with `index build --embedding fastembed`,
+   `FI_RESEARCH_EMBEDDING` or `ML_SERVICE_EVIDENCE_EMBEDDING`.
 5. **Fusion**: reciprocal rank fusion, `k = 60` (configurable), equal weights.
 6. **Selection** (`dedupe-diversity-budget-graphquota-v1`): exact-text dedupe,
    same-version overlap dedupe (≥ 50% of the shorter chunk), at most 4 chunks per
@@ -325,8 +330,9 @@ workstream.
 
 ## Known limitations
 
-- `hash-embed-v1` is not semantic; paraphrase questions underperform. Swap in a
-  real provider (new build) before measured AI runs.
+- `hash-embed-v1` is not semantic; paraphrase questions underperform. Build with
+  `--embedding fastembed` (ADR 0010) before measured AI runs. bge-small truncates
+  passages at 512 word pieces, and its pre-training postdates historical cutoffs.
 - Fixtures are current web versions, not archived originals (flagged).
 - The rule lexicon misses implicit mentions and can over-match broad terms
   (`housing`, `growth`); `Person`/`AUTHORED_BY`/`Instrument` are not populated.

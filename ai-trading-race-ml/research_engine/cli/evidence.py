@@ -73,10 +73,22 @@ def _ingest_fed(args: argparse.Namespace) -> int:
 
 
 def _index_build(args: argparse.Namespace) -> int:
+    from research_engine.retrieval.embedding import (
+        EmbeddingUnavailable,
+        default_provider,
+        make_provider,
+    )
     from research_engine.retrieval.index import activate_index, build_index
 
     home = _home(args)
-    build = build_index(home.store, _graph(args), include_synthetic=args.include_synthetic)
+    try:
+        provider = make_provider(args.embedding) if args.embedding else default_provider()
+    except EmbeddingUnavailable as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    build = build_index(
+        home.store, _graph(args), include_synthetic=args.include_synthetic, provider=provider
+    )
     if build.status.value == "READY" and args.activate:
         if home.store.active_index_id() != build.build_id:
             activate_index(home.store, build.build_id)
@@ -226,6 +238,13 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     build.add_argument("--include-synthetic", action="store_true")
     build.add_argument("--activate", action="store_true", help="publish as the active manifest")
     build.add_argument("--graph", choices=["memory", "neo4j"], default="memory")
+    build.add_argument(
+        "--embedding",
+        choices=["hash", "fastembed"],
+        default=None,
+        help="embedding provider (default $FI_RESEARCH_EMBEDDING or hash); "
+        "fastembed = BAAI/bge-small-en-v1.5, downloaded once from Hugging Face",
+    )
     build.set_defaults(func=_index_build)
     validate = index_sub.add_parser(
         "validate", help="reload, recompute and rebuild-compare a build"

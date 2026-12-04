@@ -138,7 +138,7 @@ def vector_scores(
     if not snapshot.chunk_ids:
         return {}
     rows = np.array([index.row[c] for c in snapshot.chunk_ids], dtype=np.int64)
-    query = index.provider.embed([query_text])[0]
+    query = index.provider.embed_query(query_text)
     sims = cosine_scores(index.matrix[rows], query)
     return {c: float(s) for c, s in zip(snapshot.chunk_ids, sims) if s > 0}
 

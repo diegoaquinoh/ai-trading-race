@@ -169,6 +169,7 @@ graphs, embeddings and retrieval caches are **derived** and need no backup: rebu
 
 ```bash
 fi-research index build --activate            # new build; READY only after validation
+fi-research index build --activate --embedding fastembed   # semantic bge-small build (ADR 0010)
 fi-research index validate --build-id <id>    # reload + independent in-memory rebuild; membership must match
 ```
 
@@ -176,7 +177,9 @@ Builds are immutable and content-addressed. Activation is a recorded pointer, so
 re-activating the previous READY build id from Python
 (`research_engine.retrieval.activate_index(store, build_id)`). `POST /api/v1/admin/index-builds`
 starts a build or validation (activation follows `ML_SERVICE_ACTIVATE_INDEX_BUILDS`); it cannot
-select an older build. Runs record the `indexBuildId` they used; a completed run never changes
+select an older build. Admin builds use `ML_SERVICE_EVIDENCE_EMBEDDING` (`hash` | `fastembed`).
+The `fastembed` provider downloads its weights once into `FASTEMBED_CACHE_PATH`
+and caches vectors in `FI_RESEARCH_EMBED_CACHE` (derived data: safe to delete). Runs record the `indexBuildId` they used; a completed run never changes
 index. For Neo4j: `docker compose --profile graph up -d neo4j`,
 then `index build --graph neo4j`. That path is covered only by `integration` tests and has not been
 run against a live server here.

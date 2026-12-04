@@ -42,6 +42,12 @@ class Settings(BaseSettings):
     # default index at startup (never inside a request); "off" disables evidence.
     evidence_autoload: Literal["active", "fixtures", "off"] = "active"
     evidence_include_synthetic: bool = False
+    # Embedding provider for new index builds (fixture bootstrap and admin jobs):
+    # "hash" = deterministic lexical baseline (hash-embed-v1, offline);
+    # "fastembed" = BAAI/bge-small-en-v1.5 semantic embeddings, run locally (weights
+    # downloaded once from Hugging Face into FASTEMBED_CACHE_PATH). Loading an
+    # existing build always uses the provider recorded in its manifest.
+    evidence_embedding: Literal["hash", "fastembed"] = "hash"
     # Admin jobs: ingestion is offline (pinned fixtures) unless explicitly enabled.
     ingestion_online: bool = False
     activate_index_builds: bool = True

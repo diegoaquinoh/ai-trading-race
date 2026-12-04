@@ -52,7 +52,12 @@ from research_engine.knowledge.graph_store import (
 from research_engine.knowledge.ontology import GRAPH_SCHEMA_VERSION
 from research_engine.knowledge.resolver import AliasResolver
 
-from .embedding import EmbeddingProvider, HashEmbeddingProvider
+from .embedding import (
+    EmbeddingProvider,
+    EmbeddingUnavailable,
+    default_provider,
+    provider_for_build,
+)
 
 INDEX_TEXT_TEMPLATE = "title+headings+text-v1"
 
@@ -184,7 +189,7 @@ def build_index(
     ``fault`` is a test hook called before each stage name; raising from it
     simulates a crash/failure at that point.
     """
-    provider = provider or HashEmbeddingProvider()
+    provider = provider or default_provider()
     members = sorted(
         member_version_ids
         if member_version_ids is not None
@@ -269,6 +274,14 @@ def build_index(
         _, again = _embed(provider, corpus, order)
         if again != matrix_hash:
             problems.append("embedding provider is not deterministic")
+        verify = getattr(provider, "verify", None)
+        if verify is not None and order:
+            texts = [
+                index_text(corpus.versions[corpus.chunks[c].version_id], corpus.chunks[c])
+                for c in order
+            ]
+            if not verify(texts):
+                problems.append("embedding cache does not match a fresh encoding")
         checks += ["embedding_shape_finite", "embedding_reproducible"]
         if fault:
             fault("graph_write")
@@ -382,7 +395,11 @@ def load_index(
         raise IndexNotReady(f"index build {build_id} not found")
     if build.status != IndexBuildStatus.READY:
         raise IndexNotReady(f"index build {build_id} is {build.status.value}")
-    provider = provider or HashEmbeddingProvider()
+    if provider is None:
+        try:
+            provider = provider_for_build(build.embedding_provider, build.embedding_model)
+        except EmbeddingUnavailable as exc:
+            raise IndexNotReady(f"index build {build_id}: {exc}") from exc
     if (provider.provider_id, provider.model, provider.dimensions) != (
         build.embedding_provider,
         build.embedding_model,

@@ -44,6 +44,7 @@ def open_default_evidence(
     max_available_at: Optional[datetime] = None,
     graph=None,  # type: ignore[no-untyped-def]
     clock: Optional[Callable[[], datetime]] = None,
+    provider=None,  # type: ignore[no-untyped-def]
 ):
     """Offline corpus + READY index from fixtures; safe to call repeatedly."""
     from research_engine.evidence.ingest import EvidenceHome, FedIngestor, utc_now
@@ -59,6 +60,7 @@ def open_default_evidence(
         include_synthetic=include_synthetic,
         max_available_at=max_available_at,
         clock=clock,
+        provider=provider,
     )
     if build.status.value != "READY":
         raise IndexNotReady(

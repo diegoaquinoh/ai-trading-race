@@ -73,6 +73,7 @@ def ingestion_job(engine: Engine, req: IngestionRequest) -> dict[str, Any]:
 def index_build_job(engine: Engine, req: IndexBuildRequest) -> dict[str, Any]:
     from research_engine.knowledge.graph_store import InMemoryGraphStore
     from research_engine.retrieval import IndexNotReady, activate_index, build_index, load_index
+    from research_engine.retrieval.embedding import EmbeddingUnavailable, make_provider
     from research_engine.retrieval.index import rebuild_graph, select_members
 
     home = _home(engine)
@@ -125,11 +126,16 @@ def index_build_job(engine: Engine, req: IndexBuildRequest) -> dict[str, Any]:
             "evidenceSnapshotId": evidence_snapshot_id(index.build.member_version_ids),
         }
     graph = InMemoryGraphStore()
+    try:
+        provider = make_provider(engine.settings.evidence_embedding)
+    except EmbeddingUnavailable as exc:
+        return {"failed": True, "error": str(exc)}
     build = build_index(
         store,
         graph,
         member_version_ids=members,
         include_synthetic=engine.settings.evidence_include_synthetic,
+        provider=provider,
     )
     result: dict[str, Any] = {
         "validateOnly": False,
