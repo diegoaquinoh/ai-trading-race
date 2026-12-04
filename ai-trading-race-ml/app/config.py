@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     strategy_provider: Literal["reference", "recorded", "anthropic", "openai"] = "reference"
     strategy_model: str = ""  # pinned model id for anthropic/openai ("" = provider default)
     strategy_base_url: str = ""  # optional OpenAI-compatible / Anthropic base URL
-    recorded_responses_dir: str = ""  # recorded-responses-v1 directory (provider=recorded)
+    recorded_responses_dir: str = ""  # recorded-responses-v2 directory (provider=recorded)
     # Decisions run in a bounded pool; saturation returns 429 + Retry-After.
     max_concurrent_decisions: int = 4
     decision_retry_after_seconds: int = 5

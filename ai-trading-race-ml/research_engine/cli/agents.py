@@ -12,7 +12,8 @@
   responses for the four LLM strategies under ``fixtures/recorded/NAME`` and
   verifies that recorded replay reproduces identical StrategyResults.
 
-The reference provider is a deterministic rule-based model
+``--provider`` selects the model source (:func:`research_engine.agents.models.build_model`).
+The reference model is a deterministic rule-based model
 (``reference-heuristic-v1``), reported as provider ``reference``; it is not an LLM.
 Evidence comes from the offline Fed corpus under ``--home`` / ``$FI_RESEARCH_HOME``.
 """
@@ -35,16 +36,15 @@ def _evidence(args):
     return open_default_evidence_port(args.home or os.environ.get("FI_RESEARCH_HOME"))
 
 
-def _provider(args):
-    from research_engine.agents.providers import RecordingProvider, build_provider
+def _model(args):
+    from research_engine.agents.models import build_model
+    from research_engine.agents.recorded import recording_model
 
     name = {"openai": "openai_compatible"}.get(args.provider, args.provider)
-    provider = build_provider(
-        name, model=args.model, recordings=args.recordings, base_url=args.base_url
-    )
+    model = build_model(name, model=args.model, recordings=args.recordings, base_url=args.base_url)
     if getattr(args, "record", None):
-        provider = RecordingProvider(provider, args.record)
-    return provider
+        model = recording_model(model, args.record)
+    return model
 
 
 def _price_schedule(args):
@@ -79,11 +79,11 @@ def _cmd_decide(args) -> int:
     start = sessions[-(args.lookback_sessions + 1)]
     evidence = _evidence(args) if args.strategy != "llm_market" else None
     config = {"maxCostUsd": args.max_cost_usd} if args.max_cost_usd else {}
-    provider = _provider(args)
+    model = _model(args)
     strategy = create_llm_strategy(
         args.strategy,
         config,
-        provider=provider,
+        model=model,
         evidence=evidence,
         price_schedule=_price_schedule(args),
     )
@@ -91,7 +91,7 @@ def _cmd_decide(args) -> int:
     # Recorded responses are a replay mode, never labelled fresh inference (spec 6.5).
     mode = (
         {"response_mode": "recorded_replay", "replay_source": "recorded_responses"}
-        if getattr(provider, "replay", False)
+        if model.replay
         else {"response_mode": "fresh_inference"}
     )
     replay = ReplayConfig(
@@ -138,7 +138,7 @@ def _cmd_research_note(args) -> int:
         args.question,
         as_of,
         evidence=_evidence(args),
-        provider=_provider(args),
+        model=_model(args),
         mode=mode,
         pricing=pricing,
         market=market,

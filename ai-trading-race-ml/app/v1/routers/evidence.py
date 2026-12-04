@@ -414,7 +414,7 @@ def _agent_note(engine: Engine, req: ResearchNoteRequest, as_of: datetime, index
         req.question,
         as_of,
         evidence=engine.evidence_port(index),
-        provider=provider,
+        model=provider,
         mode=req.retrieval_mode,
         pricing=engine.pricing,
         market=engine.market,

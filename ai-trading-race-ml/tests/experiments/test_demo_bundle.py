@@ -34,13 +34,19 @@ def test_bundle_labels_reference_model_and_recorded_replay():
     assert sum(row["bytes"] for row in bundle["files"]) < 15 * 1024 * 1024
 
 
-def test_providers_disabled_guard_blocks_reference_model():
-    from research_engine.agents.providers import ReferenceHeuristicProvider
+def test_providers_disabled_guard_blocks_live_models():
+    from pydantic_ai.models.anthropic import AnthropicModel
 
+    from research_engine.agents.reference import ReferenceModel
+
+    original = AnthropicModel.__dict__["request"]
     with providers_disabled():
         with pytest.raises(ProvidersDisabled):
-            ReferenceHeuristicProvider().generate(None)
-    assert "generate" in ReferenceHeuristicProvider.__dict__
+            ReferenceModel().request([], None, None)
+        with pytest.raises(ProvidersDisabled):
+            AnthropicModel.request(None, [], None, None)
+    assert "request" not in ReferenceModel.__dict__  # inherited from FunctionModel again
+    assert AnthropicModel.__dict__["request"] is original
 
 
 @pytest.mark.slow

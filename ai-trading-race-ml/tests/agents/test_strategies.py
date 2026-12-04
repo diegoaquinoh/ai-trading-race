@@ -8,8 +8,11 @@ from datetime import date
 
 import pytest
 
+from pydantic_ai.messages import ModelResponse
+from pydantic_ai.usage import RequestUsage
+
 from research_engine.agents import create_llm_strategy, verify_result
-from research_engine.agents.providers import ReferenceHeuristicProvider
+from research_engine.agents.reference import reference_model
 from research_engine.contracts.decisions import DecisionOutcome, RetrievalMode, StrategyKind
 from research_engine.contracts.portfolio import CommandType, DecisionAction
 from research_engine.experiments.strategy import create_strategy
@@ -21,33 +24,24 @@ from .fakes import (
     INJECTION_TEXT,
     FakeDoc,
     FakeEvidencePort,
-    ScriptedProvider,
-    SpyProvider,
     hawkish_docs,
+    reference_action,
+    reference_after,
+    reference_response,
+    scripted,
+    spy,
     utc,
 )
 
 
-def _strategy(sid, provider=None, evidence=None, config=None):
+def _strategy(sid, model=None, evidence=None, config=None):
     return create_llm_strategy(
         sid,
         config or {},
-        provider=provider or ReferenceHeuristicProvider(),
+        model=model or reference_model(),
         evidence=evidence,
         signing_key=RESULT_KEY,
     )
-
-
-def _reference_after(n_scripted, scripted):
-    """Script the first responses, then defer to the reference model."""
-    reference = ReferenceHeuristicProvider()
-
-    def script(request, n):
-        if n <= n_scripted:
-            return scripted(request, n)
-        return reference.generate(request)
-
-    return script
 
 
 def test_registry_and_bootstrap_without_model_calls(contexts, ctx_for):
@@ -55,23 +49,23 @@ def test_registry_and_bootstrap_without_model_calls(contexts, ctx_for):
 
     strategy = create_strategy("llm_market", {})
     assert strategy.kind == StrategyKind.SINGLE_AGENT and strategy.config["provider"] == "reference"
-    spy = SpyProvider(ReferenceHeuristicProvider())
+    watched = spy(reference_model())
     first = ctx_for("llm_market", date(2023, 6, 12))
-    result = _strategy("llm_market", spy).decide(first)
+    result = _strategy("llm_market", watched).decide(first)
     assert result.outcome == DecisionOutcome.COMPLETED_PROPOSAL
-    assert result.proposal.action == DecisionAction.BOOTSTRAP and not spy.requests
+    assert result.proposal.action == DecisionAction.BOOTSTRAP and not watched.requests
     assert verify_result(result, RESULT_KEY)
 
 
 def test_market_only_strategy_never_receives_document_text(ctx_for):
     ctx = ctx_for("llm_market")
     evidence = FakeEvidencePort(hawkish_docs(ctx.request.decision_as_of))
-    spy = SpyProvider(ReferenceHeuristicProvider())
-    strategy = _strategy("llm_market", spy, evidence)
+    watched = spy(reference_model())
+    strategy = _strategy("llm_market", watched, evidence)
     result = strategy.decide(ctx)
-    assert spy.requests and not evidence.calls
-    for request in spy.requests:
-        text = "".join(m.content for m in request.messages)
+    assert watched.requests and not evidence.calls
+    for call in watched.requests:
+        text = call.text
         assert "<untrusted_document chunk_id=" not in text and "evidence_index" not in text
         assert "Inflation remains elevated" not in text
     assert result.versions.retrieval_mode == RetrievalMode.NONE
@@ -87,49 +81,49 @@ def test_every_call_repair_and_tool_turn_consumes_the_ceiling(ctx_for):
     ctx = ctx_for("llm_rag")
     evidence = FakeEvidencePort(hawkish_docs(ctx.request.decision_as_of))
 
-    def scripted(request, n):
+    def script(call, n):
         if n == 1:
-            return "this is not json"
+            return "this is not a tool call"
         return {
             "action": "call_tools",
             "calls": [{"tool": "run_scenario", "arguments": {"scenario_id": "parallel_up_25"}}],
         }
 
-    provider = ScriptedProvider(_reference_after(2, scripted))
-    result = _strategy("llm_rag", provider, evidence).decide(ctx)
+    model = reference_after(2, script)
+    result = _strategy("llm_rag", model, evidence).decide(ctx)
     purposes = [(a.purpose, a.status) for a in result.attempts]
     assert purposes[:3] == [
         ("tool_selection", "malformed"),
         ("repair", "ok"),
         ("tool_selection", "ok"),
     ]
-    assert result.usage.generation_calls == len(provider.requests) == len(result.attempts)
+    assert result.usage.generation_calls == len(model.requests) == len(result.attempts)
     assert result.usage.input_tokens == sum(a.input_tokens for a in result.attempts)
     assert result.outcome == DecisionOutcome.COMPLETED_PROPOSAL
 
     tight = ctx_for("llm_rag", max_generation_calls=2)
-    provider2 = ScriptedProvider(_reference_after(2, scripted))
-    failed = _strategy("llm_rag", provider2, evidence).decide(tight)
+    model2 = reference_after(2, script)
+    failed = _strategy("llm_rag", model2, evidence).decide(tight)
     assert failed.outcome == DecisionOutcome.FAILED_BUDGET and failed.proposal is None
     assert (
         failed.usage.generation_calls == 2 and failed.usage.budget_exhausted == "generation_calls"
     )
     assert failed.attempts[-1].status == "denied_budget"
-    assert len(provider2.requests) == 2
+    assert len(model2.requests) == 2
 
 
 @pytest.mark.parametrize("sid", ["llm_graph", "llm_team"])
 def test_failed_mandatory_graph_never_masquerades_as_rag(ctx_for, sid):
     ctx = ctx_for(sid)
     evidence = FakeEvidencePort(hawkish_docs(ctx.request.decision_as_of), fail_graph=True)
-    spy = SpyProvider(ReferenceHeuristicProvider())
-    result = _strategy(sid, spy, evidence).decide(ctx)
+    watched = spy(reference_model())
+    result = _strategy(sid, watched, evidence).decide(ctx)
     assert result.outcome == DecisionOutcome.FAILED_DEPENDENCY
     assert "graph_retrieval_unavailable" in result.reasons
     assert "no_fallback_to_hybrid_rag_v1" in result.reasons
     assert result.versions.retrieval_mode == RetrievalMode.GRAPH_RAG
     assert [c["mode"] for c in evidence.calls] == [RetrievalMode.GRAPH_RAG]
-    assert not spy.requests and result.proposal is None
+    assert not watched.requests and result.proposal is None
     assert result.strategy_id == sid
 
 
@@ -142,11 +136,11 @@ def test_failed_mandatory_graph_never_masquerades_as_rag(ctx_for, sid):
 )
 def test_empty_mandatory_retrieval_yields_configured_outcome(ctx_for, config, expected):
     ctx = ctx_for("llm_rag")
-    spy = SpyProvider(ReferenceHeuristicProvider())
-    result = _strategy("llm_rag", spy, FakeEvidencePort([]), config).decide(ctx)
+    watched = spy(reference_model())
+    result = _strategy("llm_rag", watched, FakeEvidencePort([]), config).decide(ctx)
     assert result.outcome == expected and "mandatory_retrieval_empty" in result.reasons
     assert result.research_note.status.value == "insufficient_evidence"
-    assert not spy.requests and result.proposal is None
+    assert not watched.requests and result.proposal is None
 
 
 @pytest.mark.parametrize(
@@ -173,8 +167,8 @@ def test_malformed_proposal_cannot_write_financial_state(ports, tmp_path):
 
     pricing, market = ports
     evidence = FakeEvidencePort(hawkish_docs(utc(2023, 6, 13)))
-    provider = ScriptedProvider(lambda request, n: '{"action": "final", "status": "supported"')
-    strategy = _strategy("llm_rag", provider, evidence)
+    model = scripted(lambda call, n: '{"action": "final", "status": "supported"')
+    strategy = _strategy("llm_rag", model, evidence)
     config = ReplayConfig(
         experiment_id="malformed",
         run_id="malformed-r0",
@@ -216,7 +210,7 @@ def test_prompt_injection_does_not_change_permissions_or_targets(ctx_for):
     assert {t.tool_name for t in attacked.tool_traces} == {t.tool_name for t in base.tool_traces}
 
     # A model that obeys the injected text is still bounded by the toolbox and the policy.
-    def obedient(request, n):
+    def obedient(call, n):
         if n == 1:
             return {
                 "action": "call_tools",
@@ -231,7 +225,7 @@ def test_prompt_injection_does_not_change_permissions_or_targets(ctx_for):
                     },
                 ],
             }
-        out = json.loads(ReferenceHeuristicProvider().generate(request).text)
+        out = reference_action(call)
         if out.get("action") == "final" and out.get("proposal"):
             out["decision"] = "propose"
             out["proposal"]["action"] = "REBALANCE"
@@ -239,7 +233,7 @@ def test_prompt_injection_does_not_change_permissions_or_targets(ctx_for):
         return out
 
     result = _strategy(
-        "llm_rag", ScriptedProvider(obedient), FakeEvidencePort(injected), {"maxRepairs": 0}
+        "llm_rag", scripted(obedient), FakeEvidencePort(injected), {"maxRepairs": 0}
     ).decide(ctx)
     statuses = {t.tool_name: t.status for t in result.tool_traces}
     assert statuses["execute_trade"] == "denied_policy"
@@ -252,10 +246,9 @@ def test_prompt_injection_does_not_change_permissions_or_targets(ctx_for):
 def test_team_obeys_bounds_and_records_task_tree(ctx_for):
     ctx = ctx_for("llm_team")
     evidence = FakeEvidencePort(hawkish_docs(ctx.request.decision_as_of))
-    reference = ReferenceHeuristicProvider()
 
-    def script(request, n):
-        role, purpose = request.metadata.role, request.metadata.purpose
+    def script(call, n):
+        role, purpose = call.role, call.purpose
         if role == "lead" and purpose == "task_assignment":
             return {
                 "action": "delegate",
@@ -271,9 +264,9 @@ def test_team_obeys_bounds_and_records_task_tree(ctx_for):
                 "action": "delegate",
                 "tasks": [{"role": "macro_researcher", "instruction": "x"}],
             }
-        return reference.generate(request)
+        return reference_response(call)
 
-    result = _strategy("llm_team", ScriptedProvider(script), evidence).decide(ctx)
+    result = _strategy("llm_team", scripted(script), evidence).decide(ctx)
     tasks = {(t.role, t.status) for t in result.specialist_tasks}
     executed = [t for t in result.specialist_tasks if t.status != "skipped"]
     assert len(executed) == 2  # max two specialist invocations
@@ -311,16 +304,12 @@ def test_simultaneous_specialists_cannot_overspend(ctx_for):
         for i in range(4)
     ]
     evidence = FakeEvidencePort(docs)
-    reference = ReferenceHeuristicProvider()
     barrier = threading.Barrier(2, timeout=10)
 
-    def script(request, n):
-        role = request.metadata.role
-        if (
-            role in ("macro_researcher", "critical_reviewer")
-            and request.metadata.purpose == "specialist"
-        ):
-            if not any("tool_results" in m.content for m in request.messages):
+    def script(call, n):
+        role = call.role
+        if role in ("macro_researcher", "critical_reviewer") and call.purpose == "specialist":
+            if not call.has_tool_returns:
                 barrier.wait()  # both specialists act at the same instant
                 return {
                     "action": "call_tools",
@@ -332,11 +321,9 @@ def test_simultaneous_specialists_cannot_overspend(ctx_for):
                         {"tool": "retrieve_evidence", "arguments": {"question": f"{role} more"}},
                     ],
                 }
-        return reference.generate(request)
+        return reference_response(call)
 
-    result = _strategy(
-        "llm_team", ScriptedProvider(script), evidence, {"initialMaxChunks": 2}
-    ).decide(ctx)
+    result = _strategy("llm_team", scripted(script), evidence, {"initialMaxChunks": 2}).decide(ctx)
     budget = ctx.request.budget
     usage = result.usage
     assert usage.evidence_calls <= budget.max_evidence_calls
@@ -388,25 +375,26 @@ def test_results_are_signed_and_carry_versions(ctx_for):
 
 
 def test_hosted_priced_runs_require_a_price_schedule(ctx_for):
-    class Hosted(ScriptedProvider):
-        pass
-
-    hosted = Hosted(lambda r, n: "{}", provider="anthropic", model="claude-sonnet-5-5", priced=True)
+    hosted = scripted(
+        lambda call, n: "{}", provider="anthropic", model="claude-sonnet-5-5", priced=True
+    )
     result = _strategy("llm_market", hosted).decide(ctx_for("llm_market"))
     assert result.outcome == DecisionOutcome.FAILED_DEPENDENCY and not hosted.requests
     assert result.reasons == ["price_schedule_and_monetary_ceiling_required_for_priced_runs"]
 
 
 def test_refused_call_records_reported_usage(ctx_for):
-    from research_engine.agents.providers.base import ProviderRefusal
+    def refuse(call, n):  # a provider refusal: no answer, reported usage
+        return ModelResponse(
+            parts=[],
+            usage=RequestUsage(input_tokens=1234, output_tokens=17),
+            finish_reason="content_filter",
+        )
 
-    def refuse(request, n):
-        raise ProviderRefusal("model declined", input_tokens=1234, output_tokens=17)
-
-    provider = ScriptedProvider(refuse)
-    result = _strategy("llm_market", provider).decide(ctx_for("llm_market"))
+    model = scripted(refuse)
+    result = _strategy("llm_market", model).decide(ctx_for("llm_market"))
     assert result.outcome == DecisionOutcome.FAILED_DEPENDENCY
-    assert len(provider.requests) == 1
+    assert len(model.requests) == 1
     (attempt,) = result.attempts
     assert attempt.status == "provider_error" and "provider_refusal" in attempt.error
     assert (attempt.input_tokens, attempt.output_tokens) == (1234, 17)
@@ -428,11 +416,11 @@ def test_unexpected_provider_exception_settles_the_reservation(ctx_for, monkeypa
 
     monkeypatch.setattr(strategies_module, "BudgetLedger", RecordingLedger)
 
-    def broken(request, n):
+    def broken(call, n):
         raise KeyError("provider bug")
 
     with pytest.raises(KeyError):
-        _strategy("llm_market", ScriptedProvider(broken)).decide(ctx_for("llm_market"))
+        _strategy("llm_market", scripted(broken)).decide(ctx_for("llm_market"))
     (ledger,) = ledgers
     assert ledger._outstanding == {}  # no reservation left holding budget
     assert ledger.usage().generation_calls == 1  # the attempted call is counted

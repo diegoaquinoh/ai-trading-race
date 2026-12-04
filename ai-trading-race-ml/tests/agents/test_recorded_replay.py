@@ -1,4 +1,4 @@
-"""Recorded replay reproduces identical StrategyResults with providers disabled."""
+"""Recorded replay reproduces identical StrategyResults with model providers disabled."""
 
 from __future__ import annotations
 
@@ -6,15 +6,17 @@ import json
 from datetime import date
 
 import httpx
+import httpx2
 import pytest
 
-from research_engine.agents.providers import reference as reference_module
+from research_engine.agents.recorded import RECORDING_FORMAT
 from research_engine.agents.recording import (
     FIXTURES_RECORDED,
     load_recorded_outcomes,
     record_experiment,
     replay_experiment,
 )
+from research_engine.agents.reference import ReferenceModel
 
 from .fakes import hawkish_docs, FakeEvidencePort, utc
 
@@ -25,8 +27,10 @@ def _disable_providers(monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("a provider was contacted during recorded replay")
 
-    monkeypatch.setattr(reference_module.ReferenceHeuristicProvider, "generate", refuse)
+    monkeypatch.setattr(ReferenceModel, "request", refuse)
     monkeypatch.setattr(httpx.Client, "send", refuse)
+    monkeypatch.setattr(httpx.AsyncClient, "send", refuse)
+    monkeypatch.setattr(httpx2.AsyncClient, "send", refuse)
 
 
 @pytest.fixture(scope="module")
@@ -52,6 +56,7 @@ def test_capture_writes_recordings_and_outcomes(recorded):
     meta = json.loads((exp / "experiment.json").read_text())
     assert meta["provider"] == "reference" and meta["model"] == "reference-heuristic-v1"
     assert "not a hosted LLM" in meta["disclosure"]
+    assert meta["responseFormat"] == RECORDING_FORMAT
     outcomes = load_recorded_outcomes(exp)
     attempts = [a for r in outcomes.values() for a in r.attempts]
     assert attempts and all(a.recorded_response_id for a in attempts)

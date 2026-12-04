@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import pytest
+from pydantic import ValidationError
 
-from research_engine.agents.output import MalformedOutput, parse_output
-from research_engine.agents.providers import ReferenceHeuristicProvider
+from research_engine.agents.output import NoteOut
 from research_engine.agents.research_note import research_note
 from research_engine.contracts.common import content_hash, verify_signature
 from research_engine.contracts.decisions import RetrievalMode
 
 from .conftest import RESULT_KEY
-from .fakes import FakeEvidencePort, ScriptedProvider, hawkish_docs, utc
+from .fakes import FakeEvidencePort, hawkish_docs, reference_response, scripted, utc
 
 AS_OF = utc(2023, 6, 13, 23)
 
@@ -43,9 +43,8 @@ def test_research_note_is_cited_and_has_no_order_authority(ports, contexts):
 
 def test_research_note_cannot_propose(ports):
     pricing, market = ports
-    reference = ReferenceHeuristicProvider()
 
-    def script(request, n):
+    def script(call, n):
         if n == 1:
             return {
                 "action": "call_tools",
@@ -59,13 +58,13 @@ def test_research_note_cannot_propose(ports):
                 "explanation": "x",
                 "proposal": {"action": "HOLD"},
             }
-        return reference.generate(request)
+        return reference_response(call)
 
     result = research_note(
         "Policy outlook?",
         AS_OF,
         evidence=FakeEvidencePort(hawkish_docs(AS_OF)),
-        provider=ScriptedProvider(script),
+        model=scripted(script),
         pricing=pricing,
         market=market,
         mode=RetrievalMode.HYBRID_RAG,
@@ -74,12 +73,8 @@ def test_research_note_cannot_propose(ports):
     assert denied and denied[0].status == "denied_policy"
     assert [a.status for a in result.attempts][:2] == ["ok", "malformed"]
     assert result.status == "completed"
-    with pytest.raises(MalformedOutput):
-        parse_output(
-            '{"action":"final","status":"supported","explanation":"","decision":"hold"}',
-            ["final"],
-            research_note=True,
-        )
+    with pytest.raises(ValidationError):  # the note answer has no decision field
+        NoteOut.model_validate({"status": "supported", "explanation": "", "decision": "hold"})
 
 
 def test_research_note_without_evidence_reports_insufficiency():

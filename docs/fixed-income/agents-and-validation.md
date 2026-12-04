@@ -18,7 +18,7 @@ Code: `ai-trading-race-ml/research_engine/agents/`, CLI `research_engine/cli/age
 | `llm_graph` | single agent | `graph_rag_v1` | + `expand_evidence_graph` |
 | `llm_team` | lead + `macro_researcher` + `critical_reviewer` | `graph_rag_v1` | same evidence access as `llm_graph` |
 
-All four share the prompt set (`fi-agent-prompts-v1@<hash>`), output contract (`agent-output-v1`), tool
+All four share the prompt set (`fi-agent-prompts-v1@<hash>`), output contract (`agent-output-v2`), tool
 schemas (`fi-agent-tools-v1`), validation pipeline (`proposal-validation-v1`), risk policy and
 provider/model, so the retrieval and delegation comparisons are controlled (§10.2). Only the allowed
 tools and the evidence delivered differ. Invested strategies receive the common bootstrap allocation with
@@ -28,26 +28,45 @@ Construction:
 
 ```python
 import research_engine.agents as agents          # registers llm_* with the strategy registry
-provider = agents.build_provider("reference")      # | "recorded" (recordings=dir) | "anthropic" | "openai"
+model = agents.build_model("reference")            # | "recorded" (recordings=dir) | "anthropic" | "openai"
 evidence = agents.open_default_evidence_port(home)  # offline Fed corpus + READY index
-strategies = agents.build_llm_strategies(provider=provider, evidence=evidence)
+strategies = agents.build_llm_strategies(model=model, evidence=evidence)
 ReplayRunner(config, pricing, market, run_dir, key, strategies=strategies)
 ```
 
-`create_strategy("llm_rag", config)` also works after the import; it resolves the provider from
+`create_strategy("llm_rag", config)` also works after the import; it builds the model source from
 `config["provider"]` (default `reference`) and opens the default evidence index. The strategy config
 records provider label, pinned model id, prompt/tool versions, retrieval mode, index build and workflow
 limits; its hash is `versions.strategyConfigHash`. The response *source* (live, recording capture or
 recorded replay) is injected at runtime and is not part of the config, so a recorded replay reproduces
 the captured StrategyResults byte for byte.
 
-Hosted providers: `AnthropicProvider` (Messages API over httpx, `anthropic-version: 2026-10-21`, pinned
-model default `claude-sonnet-5-5`, key from `ANTHROPIC_API_KEY`, structured output through
-`output_config.format`, no sampling parameters) and `OpenAICompatibleProvider` (OpenAI, Azure OpenAI
-deployments, Groq-hosted Llama, local servers; strict `json_schema` response format). A fresh priced run
+A model source (`AgentModel`) is a Pydantic AI model plus the provider label, pinned model id and the
+response-source flags the runner checks. Hosted models are Pydantic AI's `AnthropicModel` (pinned model
+default `claude-sonnet-5-5`, key from `ANTHROPIC_API_KEY`, no sampling parameters) and `OpenAIChatModel`
+(OpenAI, Azure OpenAI deployments, Groq-hosted Llama, local servers; temperature 0 and an optional seed).
+Their SDK clients are built with `max_retries=0`, so one HTTP call is one generation attempt. A fresh priced run
 is refused (`failed_dependency`) unless a versioned `PriceSchedule` containing the model and a monetary
 ceiling (`maxCostUsd` or `budget.maxCostUsd`) are configured (§10.4). Prices are never shipped as
 defaults; the operator supplies them.
+
+## Agent runtime (Pydantic AI)
+
+Every agent conversation (single agent, team lead, each specialist, research note) is one Pydantic AI
+`Agent` run per turn sequence (`research_engine/agents/runtime.py`):
+
+* **Platform tools are native function tools** (`DecisionToolset`): only the tools the role may use, only
+  while the run's tool turns last. Every call goes through `DecisionToolbox`, so the tool policy, snapshot
+  binding, budget and traces are unchanged; delivered passages follow the tool return as untrusted
+  documents. A call to a tool the turn does not offer is recorded as `denied_policy`.
+* **Answers are native output tools** (`final`, `report`, `delegate`, `decline_delegation`; contract
+  `agent-output-v2`). An output validator runs the validation pipeline on `final` answers and returns
+  blocking failures as `ModelRetry` feedback while repairs last.
+* **`BudgetedModel` (a `WrapperModel`)** makes every model request one generation attempt on the decision
+  ledger: reservation before the call, committed usage after it, bounded retries of transient provider
+  errors, refusals and malformed replies recorded, repairs counted against `maxRepairs`.
+* **`RecordedModel` (a `WrapperModel`)** captures responses or replays them without provider access (see
+  *Recorded responses*).
 
 ## Single-agent workflow (§10.3)
 
@@ -91,9 +110,9 @@ evidence tokens, input/output tokens (every resend counts), monetary cost via a 
 and the deadline. `reserve` atomically checks committed + outstanding + requested ≤ limit; `commit`
 records actual usage (even above the reservation, which marks the ledger exhausted); `release` drops an
 unused reservation. Provider reservations use the `char3.5-upper-v1` estimate. Every provider reservation
-is settled exactly once: a failed call (refusal, HTTP or transport error) commits one generation call plus
-the usage the provider reported for it (a refusal still bills its tokens), and any unexpected exception
-commits the attempted call in a `finally` so no reservation keeps holding budget. A denial for the lead or
+is settled exactly once: a refusal commits the usage the provider reported for it (it still bills its
+tokens), an HTTP or transport error commits one generation call, and any unexpected exception commits the
+attempted call in a `finally` so no reservation keeps holding budget. A denial for the lead or
 single agent ends the decision `failed_budget` with consumed resources in `usage`; a specialist denial
 ends that task `denied_budget`.
 
@@ -157,17 +176,18 @@ recording, tool durations 0) so replays are reproducible; `timing: wall` measure
 
 ## Research notes
 
-`research_note(question, as_of, evidence=…, provider=…, pricing=…, market=…, portfolio_state=None)`
+`research_note(question, as_of, evidence=…, model=…, pricing=…, market=…, portfolio_state=None)`
 retrieves with the question as the query (`graph_rag_v1` by default), allows one tool turn and returns a
 signed `ResearchNoteResult` with `orderAuthority: false`. The note contract has no proposal field and
 `propose_targets` is unavailable.
 
 ## Recorded responses
 
-`RecordingProvider` stores each response under `<fingerprint>#<occurrence>`. The fingerprint hashes the
-decision id, role, attempt purpose, prompt version and the exact messages (system, messages, output
-schema). `RecordedResponseProvider` replays them without provider access and raises `RecordingMissing`
-when a request changes. Request texts are not stored, only their hashes.
+`recording_model(source, dir)` wraps a model source in a recording `RecordedModel` that stores each
+response under `<fingerprint>#<occurrence>` (format `recorded-responses-v2`). The fingerprint hashes the
+decision id, role, attempt purpose, prompt version and the exact request (instructions, messages,
+function and output tool definitions). `replay_model(dir)` replays them without provider access and
+raises `RecordingMissing` when a request changes. Request texts are not stored, only their hashes.
 
 ```bash
 fi-research record --experiment demo-sample-2023-06 --from 2023-06-13 --to 2023-06-16   # capture + verify
@@ -177,9 +197,9 @@ fi-research research-note --question "What did the FOMC say about inflation?" --
 
 `fixtures/recorded/demo-sample-2023-06/` is the committed sample: 4 strategies × 4 sessions and 33
 recorded reference responses. `record_experiment` runs two separate modes (spec §6.5): a **capture**
-(`fresh_inference` of the reference model through `RecordingProvider`; `capture/config.json` and
+(`fresh_inference` of the reference model through `recording_model`; `capture/config.json` and
 `capture/manifest.json`) and a **recorded-response replay** (`recorded_replay` with
-`replay_source=recorded_responses` on `RecordedResponseProvider`; `run/config.json`, `outcomes.jsonl`,
+`replay_source=recorded_responses` on `replay_model`; `run/config.json`, `outcomes.jsonl`,
 `manifest.json`). The two must agree on every decision; only the request binding (`requestHash`,
 `inputHashes.decisionRequest`, `resultHash`, `signature`) differs, because the DecisionRequest carries
 the response mode. `experiment.json` records the disclosure, versions, `decisionId → resultHash` and

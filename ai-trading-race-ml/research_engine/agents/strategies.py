@@ -1,8 +1,8 @@
 """LLM strategies ``llm_market``, ``llm_rag``, ``llm_graph`` and ``llm_team`` (spec 10.1).
 
 All four share the base prompt set, output contract, validation pipeline,
-risk policy and provider/model, so the retrieval and delegation comparisons
-are controlled (spec 10.2):
+risk policy and model, so the retrieval and delegation comparisons are
+controlled (spec 10.2):
 
 ==============  ==========  ===============  =========================================
 strategy        kind        retrieval        tools
@@ -13,15 +13,16 @@ llm_graph       single      graph_rag_v1     + expand_evidence_graph
 llm_team        team        graph_rag_v1     lead + macro_researcher + critical_reviewer
 ==============  ==========  ===============  =========================================
 
-Construct with :func:`create_llm_strategy` (provider/evidence injection) or
+Construct with :func:`create_llm_strategy` (model/evidence injection) or
 through the experiment registry (``create_strategy("llm_rag", config)``) after
-``import research_engine.agents``; registry construction resolves the provider
-from ``config["provider"]`` (default ``reference``) and opens the default
-offline evidence index for evidence strategies.
+``import research_engine.agents``; registry construction builds the model
+source from ``config["provider"]`` (default ``reference``, see
+:func:`~.models.build_model`) and opens the default offline evidence index for
+evidence strategies.
 
 The strategy config records provider label, pinned model id, prompt version,
 tool schema version, retrieval mode, index build and workflow limits; its hash
-is the strategy config hash. The response *source* (live provider, recording
+is the strategy config hash. The response *source* (fresh inference, recording
 capture or recorded replay) is a runtime injection and not part of the config,
 so a recorded replay reproduces the captured StrategyResults exactly.
 """
@@ -56,9 +57,9 @@ from research_engine.pricing.calc_store import CalculationStore
 
 from .budget import REFERENCE_ZERO_COST, BudgetLedger, PriceSchedule
 from .output import OUTPUT_CONTRACT_VERSION
+from .models import AgentModel, build_model
 from .ports import EvidencePort, open_default_evidence_port
 from .prompts import INITIAL_QUERY_TEMPLATES, PROMPT_SET_HASH, PROMPT_VERSION
-from .providers import ModelProvider, build_provider
 from .result import completion_time, result_signing_key, seal_result
 from .tool_schemas import EVIDENCE_TOOLS, TOOL_ARGS, TOOL_SCHEMA_VERSION, tool_schema_hash
 from .tools import DecisionToolbox, MacroFeatureSource, ToolBinding
@@ -110,7 +111,7 @@ class LlmStrategy:
         strategy_id: str,
         config: Optional[dict] = None,
         *,
-        provider: Optional[ModelProvider] = None,
+        model: Optional[AgentModel] = None,
         evidence: Optional[EvidencePort] = None,
         price_schedule: Optional[PriceSchedule] = None,
         calc_store: Optional[CalculationStore] = None,
@@ -124,19 +125,19 @@ class LlmStrategy:
         cfg = dict(config or {})
         self.strategy_id = strategy_id
         self.kind = StrategyKind.SPECIALIST_TEAM if team else StrategyKind.SINGLE_AGENT
-        if provider is None:
-            provider = build_provider(
+        if model is None:
+            model = build_model(
                 cfg.get("provider", "reference"),
                 model=cfg.get("modelId"),
                 recordings=cfg.get("recordingsDir"),
                 base_url=cfg.get("baseUrl"),
             )
-        self.provider = provider
+        self.model = model
         if mode != RetrievalMode.NONE and evidence is None:
             evidence = default_evidence_port(cfg.get("evidenceHome"))
         self.evidence = evidence if mode != RetrievalMode.NONE else None
         self.price_schedule = price_schedule
-        if self.price_schedule is None and provider.provider == "reference":
+        if self.price_schedule is None and model.provider == "reference":
             self.price_schedule = REFERENCE_ZERO_COST
         self.calc_store = calc_store
         self.macro_source = macro_source
@@ -174,8 +175,8 @@ class LlmStrategy:
         self.config: dict[str, Any] = {
             "version": version,
             "strategyKind": self.kind.value,
-            "provider": provider.provider,
-            "modelId": provider.model,
+            "provider": model.provider,
+            "modelId": model.model,
             "promptVersion": PROMPT_VERSION,
             "toolSchemaVersion": TOOL_SCHEMA_VERSION,
             "outputContract": OUTPUT_CONTRACT_VERSION,
@@ -213,15 +214,20 @@ class LlmStrategy:
             self.config["priceScheduleId"] = self.price_schedule.schedule_id
 
     @property
+    def provider(self) -> AgentModel:
+        """The model source, read by the experiment runner (labels, replay/capture flags)."""
+        return self.model
+
+    @property
     def deterministic(self) -> bool:
-        return bool(self.provider.deterministic)
+        return bool(self.model.deterministic)
 
     # ------------------------------------------------------------------ helpers
 
     def versions(self) -> VersionInfo:
         return VersionInfo(
-            provider=self.provider.provider,
-            model=self.provider.model,
+            provider=self.model.provider,
+            model=self.model.model,
             prompt_version=PROMPT_VERSION,
             tool_schema_version=TOOL_SCHEMA_VERSION,
             engine_version=ENGINE_VERSION,
@@ -285,11 +291,11 @@ class LlmStrategy:
                 targets=list(ctx.bootstrap_targets),
             )
         budget = self.budget(ctx.request.budget)
-        live_priced = self.provider.priced and not getattr(self.provider, "replay", False)
+        live_priced = self.model.priced and not self.model.replay
         if live_priced and (
             budget.max_cost_usd is None
             or self.price_schedule is None
-            or self.price_schedule.price(self.provider.provider, self.provider.model) is None
+            or self.price_schedule.price(self.model.provider, self.model.model) is None
         ):
             return self._simple(
                 ctx,
@@ -315,7 +321,7 @@ class LlmStrategy:
             timing=self.settings.timing,
         )
         session = DecisionSession(
-            self.settings, self.provider, toolbox, ledger, evidence=self.evidence
+            self.settings, self.model, toolbox, ledger, evidence=self.evidence
         )
         run = run_team(session, budget) if self.settings.team else run_single(session)
         result = self.assemble(ctx, run, toolbox, ledger)
@@ -368,7 +374,7 @@ class LlmStrategy:
 
 
 def create_llm_strategy(strategy_id: str, config: Optional[dict] = None, **kwargs) -> LlmStrategy:
-    """Build an LLM strategy with an injected provider/evidence port (runner, FastAPI)."""
+    """Build an LLM strategy with an injected model/evidence port (runner, FastAPI)."""
     return LlmStrategy(strategy_id, config, **kwargs)
 
 
